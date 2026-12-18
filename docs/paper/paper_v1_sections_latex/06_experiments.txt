@@ -1,0 +1,183 @@
+\section{Experiments}
+\label{sec:section_5_experiments}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+The reported experiments used the frozen development implementation of DromIA, then named AIRUN. The standard profile retains the corresponding method. The tracker-free profiles described in the appendix were developed subsequently and are excluded from the original results tables.
+
+This section defines how DromIA is evaluated against the four research questions defined in Section~\ref{sec:section_1_introduction}. It explains the reference data, evaluation criteria, and comparisons used to assess pose processing, gait analysis, and the derived biomechanical measurements.
+\subsection{Evaluation data}
+\label{sec:experiment_data}
+
+The experiments use three small datasets with distinct roles: the \textit{pose development dataset}, the \textit{gait annotation dataset}, and the \textit{expert measurement dataset}. Their contents, annotation procedures, and roles are defined below. These names are used throughout the rest of the paper.
+
+\subsubsection{Pose development dataset}
+\label{sec:pose-development-dataset}
+
+The pose development dataset contains model assisted annotations for four runners from two sagittal source videos. We refer to them as Runners A--D. Across these runners, the review covered 1,496 frames. Both knees and ankles were reviewed in each frame, giving 5,984 possible locations. Of these, 5,870 contain finite coordinates and enter the pose evaluation. No other keypoints were reviewed for this dataset.
+
+A non biomechanical expert created these annotations by manually reviewing and correcting DromIA predictions. The model supplied the starting coordinates for keypoints and the author inspected and corrected them when necessary. Coordinates that were judged acceptable were retained without modification. The resulting annotations were subsequently used to compare pose configurations and to select settings for shoe assignment and ankle refinement. Because DromIA predictions provided the initial annotations and the same reviewed coordinates supported both system development and evaluation, this dataset does not constitute independent ground truth or an independent estimate of pose accuracy. The annotations were not independently reviewed by a biomechanics expert.
+
+\subsubsection{Gait annotation dataset}
+\label{sec:gait-annotation-dataset}
+
+The gait annotation dataset contains 60 contacts labelled by an annotator without expertise in biomechanics from the available footage. The annotator reviewed each video frame by frame without seeing any DromIA output. For each contact, the annotator recorded the anatomical side and the frames of initial contact, knee alignment, and last contact, which corresponds to takeoff in this paper. The foot strike pattern was classified at the frame of initial contact when the contact region was visible. This dataset was not reviewed by a biomechanics expert.
+
+We excluded two contacts because at least one event frame or the outsole region at initial contact was not observable. One came from a task with other eligible contacts; the other was the only contact in its task. The final dataset contains 58 eligible contacts representing 14 physical runners: 26 rearfoot and 32 midfoot strikes, with no forefoot strikes.
+
+These annotations are used to evaluate gait events and foot strike after the pose configuration has been chosen. However, the available development records do not establish whether these gait event labels influenced the earlier selection of gait analysis settings. We therefore treat this dataset as development data rather than as an independent test set or expert reference.
+
+\subsubsection{Expert measurement dataset}
+\label{sec:expert-measurement-dataset}
+
+The expert measurement dataset contains one set of final manual measurements for each anatomical side of Runners A and C. A biomechanics expert produced these measurements using Kinovea software (version 0.9.3 for Windows). They are used only for descriptive comparison and do not influence the pose configuration or parameter values.
+
+Appendix~\ref{app:parameter-settings} lists the numerical settings and explains how each was chosen.
+
+All evaluated videos were recorded at 240~frames/s, so one frame represents approximately 4.17~ms. Timing differences are calculated from the indices of the source frames using this acquisition rate.
+
+\subsection{RQ1: Comparison of pose processing stages}
+\label{sec:pose_component_experiment}
+
+The pose experiment uses the pose development dataset defined in Section~\ref{sec:pose-development-dataset} and compares the configurations in Table~\ref{tab:pose-configurations}. Each row defines one configuration, while the columns show the pose estimator and the processing stages that it includes. Each configuration is named for its enabled components, with its experiment identifier retained in parentheses for traceability. All configurations use the same source frames and stored SAM runner detections. The PMPose configurations also start from the same stored PMPose outputs, so only the components listed in the table differ.
+
+\begin{table*}[t]
+\centering
+\caption{Pose configurations evaluated using the pose development dataset.}
+\label{tab:pose-configurations}
+\small
+\renewcommand{\arraystretch}{1.2}
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{@{}p{0.25\textwidth}>{\centering\arraybackslash}p{0.10\textwidth}>{\centering\arraybackslash}p{0.09\textwidth}>{\centering\arraybackslash}p{0.14\textwidth}>{\centering\arraybackslash}p{0.08\textwidth}X@{}}
+\toprule
+\textbf{Configuration} &
+\textbf{Pose estimator} &
+\textbf{Person mask} &
+\textbf{Left--right limb correction} &
+\textbf{Ankle refinement} &
+\textbf{Bounded temporal repair} \\
+\midrule
+ViTPose baseline (V0) & ViTPose-B & No  & No  & No  & No \\
+PMPose baseline (F00) & PMPose-B  & Yes & No  & No  & No \\
+Framewise left--right limb correction (FRAMEWISE) & PMPose-B & Yes & Framewise & No & No \\
+Temporal left--right limb correction (F10) & PMPose-B & Yes & Temporal & No & No \\
+Ankle refinement using shoe evidence (F01) & PMPose-B & Yes & No & Yes & No \\
+Temporal left--right limb correction with ankle refinement using shoe evidence (F11) & PMPose-B & Yes & Temporal & Yes & No \\
+Bounded repair using interpolation only, no displacement bound (INTERP\_NO\_CAP) & PMPose-B & Yes & Temporal & Yes & Interpolation only; no bound \\
+Bounded repair using CoTracker and interpolation, no displacement bound (R1\_NO\_CAP) & PMPose-B & Yes & Temporal & Yes & CoTracker and interpolation; no bound \\
+Bounded repair using interpolation only with displacement bound (INTERP\_CAP) & PMPose-B & Yes & Temporal & Yes & Interpolation only; with bound \\
+CoTracker and interpolation with displacement bound (R1) & PMPose-B & Yes & Temporal & Yes & CoTracker and interpolation, with final bound \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\subsubsection{Pose estimator, left--right limb correction, and shoe refinement}
+
+To isolate the effects of temporal left--right limb correction and shoe-based ankle refinement, we compare four PMPose variants listed in Table~\ref{tab:pose-configurations}: FRAMEWISE, F10, F01, and F11. FRAMEWISE and F10 use the same information to correct left--right limb assignments, but FRAMEWISE chooses the assignment independently for each frame, whereas F10 uses temporal information across frames. F01 applies shoe-based ankle refinement alone, while F11 combines it with temporal left--right limb correction.
+
+Pose localisation is evaluated using keypoint distance from the annotated coordinates. Let \(\widehat{\mathbf{x}}_{rfj}\) and \(\mathbf{x}_{rfj}\) be the predicted and annotated pixel coordinates for runner \(r\), frame \(f\), and joint \(j\). Their pixel keypoint distance is
+
+\[
+d^{\mathrm{px}}_{rfj}
+=
+\left\lVert
+\widehat{\mathbf{x}}_{rfj}
+-
+\mathbf{x}_{rfj}
+\right\rVert_2 .
+\]
+
+Pixel distances are affected by how large the runner appears in the image. A taller runner or one closer to the camera occupies more pixels, so the same relative displacement can produce a larger pixel distance. To make comparisons across runners more meaningful, we divide the pixel distance by \(h_r\), the median valid height of the automatically detected runner bounding box across the evaluated frames for runner \(r\). This pixel-valued scale is fixed for that runner across frames and pose configurations:
+
+\[
+d^{\mathrm{norm}}_{rfj}
+=
+\frac{d^{\mathrm{px}}_{rfj}}{h_r} .
+\]
+
+The resulting normalized keypoint distance is dimensionless and expresses the displacement as a fraction of the runner's apparent height. We report both pixel and normalized distances. For the ankle results, we use the same calculation but include only the left and right ankles.
+
+Pose agreement is additionally evaluated using the Percentage of Correct Keypoints (PCK). In this study, PCK is restricted to the left and right knees and ankles. For runner \(r\),
+
+\[
+\mathrm{PCK}_{r}@\alpha
+=
+\frac{N^{\mathrm{within}}_r(\alpha)}
+{N^{\mathrm{evaluated}}_r},
+\]
+
+where \(N^{\mathrm{within}}_r(\alpha)\) is the number of evaluated knee and ankle observations with \(d^{\mathrm{norm}}_{rfj}\leq\alpha\), and \(N^{\mathrm{evaluated}}_r\) is the total number of evaluated knee and ankle observations. The counts cover these keypoints across all evaluated frames for that runner. We report \(\alpha\in\{0.02,0.05\}\), corresponding to 2\% and 5\% of the height of the runner bounding box.
+
+At threshold \(\alpha\), this is equivalent to centring a circle of radius \(\alpha h_r\) on the annotated coordinate and counting the prediction as correct when it lies inside the circle. Here, ``correct'' means within the selected distance from the manually reviewed reference coordinate; it does not imply agreement with independent ground truth.
+
+Figure~\ref{fig:pck-evaluation} shows the final R1 prediction for one manually reviewed right knee coordinate from Runner C. The white cross marks the reviewed coordinate and the blue diamond marks the prediction. The yellow and green circles show distances of 2\% and 5\% of the height of the runner bounding box from the reviewed coordinate. The prediction has a normalized keypoint distance of 0.003, so it lies inside the PCK@0.02 limit. This example illustrates how the threshold is interpreted; it was not selected to represent overall performance.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.50\textwidth]{fig_pose_configuration_comparison.pdf}
+\caption{Example of the PCK thresholds for one right knee.}
+\label{fig:pck-evaluation}
+\end{figure*}
+
+All pose metrics are calculated separately for each runner and then averaged across the four runners. This gives every runner equal weight, regardless of clip length. Missing predictions are reported separately.
+
+\subsubsection{Comparison of bounded repair methods}
+\label{sec:pose_repair_experiment}
+
+Starting from F11, we compare repair using interpolation alone with repair using CoTracker and interpolation. We evaluate both approaches with and without the final displacement bound. All four configurations use the same model outputs, annotations, flagged intervals, anchors, interpolation rules, settings, and scoring procedure. Model inference and parameter tuning are not repeated.
+
+We also compare CoTracker with interpolation at annotated coordinates where an accepted CoTracker output differs from interpolation. This diagnostic subset measures CoTracker only when it changes the repaired coordinate and does not estimate its overall contribution.
+
+\subsection{RQ2: Evaluation of automatic gait analysis}
+
+\subsubsection{Detection and timing of gait events}
+\label{sec:gait_event_timing_evaluation}
+
+We evaluate the timing of initial contact, knee alignment, and takeoff on the gait annotation dataset defined in Section~\ref{sec:gait-annotation-dataset}. Initial contact and takeoff are determined from the assigned shoe masks and ground-contact logic, which bounded pose repair does not change. Their timing is evaluated once using the full repair configuration (R1). Knee alignment depends on the knee coordinates, so it is also compared using the pose before repair (F11), repair without the displacement bound (R1\_NO\_CAP), and the full repair configuration (R1). This comparison measures whether bounded pose repair affects the pose-derived event. All configurations use the same CVAT tasks, parameters for gait analysis, and evaluation protocol.
+
+Reference and predicted contacts are grouped by CVAT task, runner, and anatomical side. Frame numbers within each task are mapped to frame numbers in the source video. Within each group, we choose the chronological one-to-one matching that pairs the greatest number of contacts. If more than one matching gives the same number of pairs, we retain the one with the smallest total difference in initial contact timing. Each pair must be within 250~ms. This window identifies corresponding events; it is not an accuracy threshold.
+
+Unmatched reference contacts are reported as missing predictions, and unmatched predicted contacts are reported as additional contacts. For every matched contact, the evaluation calculates signed and absolute timing differences for initial contact, knee alignment, and takeoff. Frame differences are converted to milliseconds. For R1, we report the mean absolute error, median absolute error, and signed mean error for all three events. For knee alignment only, we also report the mean absolute error for F11 and R1\_NO\_CAP to measure the effect of bounded pose repair.
+
+\subsubsection{Classification of foot strike}
+\label{sec:foot_strike_evaluation}
+
+The manual foot strike class assigned by the annotator at initial contact is used as the reference. Foot strike classification is evaluated for R1, using the operational boundaries \(\theta_R=0.34\) and \(\theta_F=0.66\). The classifier uses the visible outsole at initial contact and does not depend on coordinates changed by bounded pose repair, so comparing F11, R1\_NO\_CAP, and R1 would be redundant. Classification coverage is the number of eligible contacts with an automatic class divided by all 58 eligible contacts. The analysis also reports exact agreement, recall for each class, class counts, and a confusion matrix that includes missing classifications. Macro-F1 across three classes is not reported because the reference contains no examples of forefoot strike.
+
+An exploratory analysis also evaluates the predominant foot strike pattern of each physical runner. The same runner is matched across sagittal views using the recording metadata and runner order. This maps the 18 CVAT tasks to 14 physical runners; four pairs of tasks represent the same runner from opposite views. For each physical runner, the reference class is the most frequent class among the eligible contacts, and the automatic class is the most frequent automatic classification across the corresponding contacts and views. Missing classifications are excluded from the mode but remain part of classification coverage.
+
+A prediction for a runner is decisive only when at least two contacts are classified and the modal class is unique. Tied modes are reported as indeterminate, and runners with fewer than two classifications are reported as having insufficient evidence. The analysis reports the proportion of runners with a decisive classification, agreement across all runners, and agreement among decisive predictions. Because this analysis is defined after the evaluation of individual contacts, it is exploratory and does not replace the primary results for individual contacts.
+
+\subsection{RQ3: Comparison between sagittal views}
+\label{sec:paired_view_consistency}
+
+RQ3 includes Runners A, B, and C, each recorded from two sagittal views. Both views use R1 and the same biomechanical method. Runner identities were paired manually across views.
+
+A fourth runner recorded from two views contributes only to the exploratory analysis of foot strike for each runner in RQ2 because complete paired biomechanical measurements are not available for RQ3. RQ3 uses separate measurement outputs from paired views, but its three runners are also part of the pose dataset of four runners used for RQ1.
+
+We use the leg nearest the camera: the anatomical left leg when viewed from the left and the anatomical right leg when viewed from the right. For each runner and view, we calculate the mean contact time, flexion time, propulsion time, and contact angles across all available contacts for that leg. Step length is the mean of the valid calibrated steps ending on that anatomical side, as defined in Section~\ref{sec:step_length}. This gives one value for each runner, view, and measurement. We compare the views using the absolute difference between their means; individual contacts are not matched across views. A difference is reported only when the mean is available for both views.
+
+A mean based on one observation is retained but identified as having limited evidence. A measurement with no valid observations remains missing.
+
+Foot strike pattern is represented by the most frequent classification among the available contacts for the leg nearest the camera in each view. A tied mode or the absence of a valid classification is reported as missing.
+
+We compare the two views for consistency, not accuracy, because neither is an independent biomechanical reference. Since each view uses the leg nearest the camera, the differences combine viewpoint effects with natural left--right gait asymmetry. Results are reported separately for the three runners.
+
+\subsection{RQ4: Descriptive comparison with manual expert measurements}
+\label{sec:expert_comparison}
+
+The comparison with the expert measurement dataset defined in Section~\ref{sec:expert-measurement-dataset} uses R1 for two runners and four anatomical sides. We pair each expert measurement with the corresponding DromIA variable, unit, anatomical side, and type of summary. DromIA delimits flexion using the observed knee alignment. The expert did not record the frames, contacts, or gait cycles used for the final measurements. The comparison therefore uses the summaries defined below for each metric rather than attempting to match individual observations.
+
+For measurements associated with an anatomical side, we compare the mean contact, flexion, and propulsion times across the available contacts on that side. Foot strike pattern is represented by the modal class, and tibial inclination by the mean contact angle. The comparison of tibial inclination remains descriptive because the expert used categories while DromIA reports an angle in the image plane in degrees.
+
+For measurements associated with a runner, we compare global flight time, two step duration, and cadence. Global flight uses the first complete interval in which neither foot is in contact. It is reported once for each runner. The expert value may be repeated for both anatomical sides. We combine these entries only if they agree. Conflicting values cannot provide one comparison for that runner. DromIA uses the cadence calculation defined in Section~\ref{sec:cadence}. When complete two step cycles are available, DromIA also reports their median duration. Cadence is calculated from this duration and is not treated as an independent comparison.
+
+For step length, we compare the mean of the valid calibrated steps ending on each anatomical side, as defined in Section~\ref{sec:step_length}. The saved calibration is based on four points, spanning 4~m along the running direction and 6~m across the capture area. Because these points define the homography itself, the distance comparison remains descriptive until the transformation is checked using an independent known distance.
+
+We apply the rules above consistently rather than choosing the DromIA value closest to the expert result. When a signed difference is reported, it is calculated as DromIA minus the expert value; differences in step length are reported as absolute values. Because the expert did not identify corresponding frames, contacts, or cycles, these differences are descriptive rather than measurement errors. Foot strike labels are reported as the same or different, not as an accuracy estimate.
+
+\subsection{Statistical reporting}
+\label{sec:statistical_reporting}
+
+This study uses descriptive statistics. Pose results are reported for each runner and through summaries that give every runner equal weight. Results for gait events include the error summaries and matched and unmatched event counts described above. Contacts are nested within tasks and runners and are not treated as statistically independent.
+
+Categorical results include classification coverage, exact agreement, recall for each class, and the counts in the confusion matrix. Missing and incompatible measurements remain explicit. Because the datasets are small, contacts are clustered within runners, and the labelled references are not independent of system development, no hypothesis tests or confidence intervals are reported.

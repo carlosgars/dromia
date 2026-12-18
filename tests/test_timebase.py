@@ -5,6 +5,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+import pytest
 
 from dromia import timebase as dromia_timebase
 from dromia.gait import analysis as gait_analysis
@@ -53,7 +54,10 @@ def test_interval_uses_end_frames_own_duration_for_variable_rate() -> None:
     assert dromia_timebase.interval_duration_s(timing, 1, 2) == 0.035
 
 
-def test_inspect_video_persists_decoded_pts_and_detects_variable_rate(monkeypatch) -> None:
+@pytest.mark.parametrize("reported", [2, 4])
+def test_inspect_video_persists_decoded_pts_and_detects_variable_rate(
+    monkeypatch, reported
+) -> None:
     class FakeCapture:
         def __init__(self) -> None:
             self.index = -1
@@ -65,7 +69,7 @@ def test_inspect_video_persists_decoded_pts_and_detects_variable_rate(monkeypatc
             if property_id == cv2.CAP_PROP_FPS:
                 return 30.0
             if property_id == cv2.CAP_PROP_FRAME_COUNT:
-                return 4.0
+                return float(reported)
             if property_id == cv2.CAP_PROP_POS_MSEC:
                 return [0.0, 10.0, 30.0][self.index]
             return 0.0
@@ -84,11 +88,11 @@ def test_inspect_video_persists_decoded_pts_and_detects_variable_rate(monkeypatc
 
     assert timing.schema_version == 3
     assert timing.timing_source == "opencv_decoded_pts"
-    assert timing.source_frame_count == 4
-    assert timing.metadata_frame_count == 4
+    assert timing.source_frame_count == max(3, reported)
+    assert timing.metadata_frame_count == reported
     assert timing.decoded_frame_count == 3
     assert timing.frame_count_mismatch is True
-    assert timing.unanalyzed_source_frames == [3]
+    assert timing.unanalyzed_source_frames == ([3] if reported == 4 else [])
     np.testing.assert_allclose(timing.timestamps_s, [0.0, 0.01, 0.03])
     np.testing.assert_allclose(timing.frame_durations_s, [0.01, 0.02, 0.015])
     assert timing.variable_frame_rate is True

@@ -1,0 +1,8 @@
+OpenCV 4.13.0 threads 8 kernel 81
+005507 6 observations, mean ms per crop 12.628
+010103 6 observations, mean ms per crop 11.038
+010407 6 observations, mean ms per crop 9.18
+010701 15 observations, mean ms per crop 5.741
+012814 16 observations, mean ms per crop 6.155
+014027 21 observations, mean ms per crop 8.338
+092655 17 observations, mean ms per crop 5.715

@@ -133,8 +133,9 @@ def _assign_track(
     tracker_provenance: str,
 ) -> ShoeTrackAssignment:
     frames = [int(item.frame_idx) for item in observations]
+    frame_set = set(frames)
     co_visible = sorted(
-        {runner_id for frame_idx, runner_id in runner_lookup if frame_idx in set(frames)}
+        {runner_id for frame_idx, runner_id in runner_lookup if frame_idx in frame_set}
     )
     runner_scores: list[tuple[float, int, int]] = []
     for runner_id in co_visible:

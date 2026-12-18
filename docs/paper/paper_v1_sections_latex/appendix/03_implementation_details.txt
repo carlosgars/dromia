@@ -1,0 +1,58 @@
+\section{Implementation and runtime details}
+\label{app:implementation-details}
+
+DromIA is implemented in Python 3.12 as a local system for Apple Silicon computers. OpenCV performs video processing, while NumPy and SciPy perform the subsequent numerical processing. The backend runs as a native macOS service. The CVAT services and browser interface run in Docker and connect to the backend through a local HTTP interface. The segmentation component uses SAM 3.1, the model and software update released on 27 March 2026 \cite{meta2026sam31}. SAM 3.1 runs through MLX on Metal, while PMPose and CoTracker run through PyTorch using the Metal Performance Shaders backend. Analyses are executed sequentially to limit memory use. Table~\ref{tab:model-implementations} lists the exact model implementation and runtime used for each of these three components.
+
+\begin{table}[t]
+\centering
+\caption{Model implementations used by DromIA.}
+\label{tab:model-implementations}
+\small
+\renewcommand{\arraystretch}{1.2}
+\setlength{\tabcolsep}{5pt}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{0.22\linewidth}@{}}
+\toprule
+\textbf{Component} & \textbf{Model and version} & \textbf{Runtime} \\
+\midrule
+SAM 3.1 & \path{mlx-community/sam3.1-bf16} & MLX / Metal \\
+\addlinespace[0.5em]
+PMPose-B & BBoxMaskPose\newline\path{PMPose-b-1.0.0-inference.pth} & PyTorch / MPS \\
+\addlinespace[0.5em]
+CoTracker & \path{cotracker3_offline} via PyTorch Hub & PyTorch / MPS \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The MLX processor uses the input size defined by SAM 3.1: \(1008 \times 1008\) pixels. With a patch size of 14 pixels, the vision encoder receives a \(72 \times 72\) grid of visual tokens. Each \(1920 \times 1080\) source frame is resized directly to the square input, changing its aspect ratio during inference. Predicted masks are resized to the source dimensions.
+
+Full-frame SAM segmentation is performed once for each source video. Segmentation caches store masks, bounding boxes, detection scores, indices of the source frames, the model revision, configuration, and a fingerprint of the source video. PMPose coordinates, spatial distributions, and scalar outputs are retained so that pose configurations and expert revisions can be generated without repeating model inference. CoTracker runs only for the intervals selected for pose repair or propagation of expert corrections. Run manifests record the source video, frame mapping, effective configuration, model identities, code revision, and execution times. Pose and measurement artefacts also store revision identifiers and coordinate provenance.
+
+\subsection{CVAT review interface}
+\label{app:cvat-interface}
+
+DromIA organises each source video as a CVAT project and creates one task for each retained runner. Figure~\ref{fig:cvat-project-structure} shows the source video at project level and the separate annotation tasks created for its detected runners.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.75\textwidth]{dromia-video-cvat-ui.png}
+\caption{Project and runner task structure in CVAT.}
+\label{fig:cvat-project-structure}
+\end{figure*}
+
+The runner task contains the video and active pose revision. In Figure~\ref{fig:cvat-runner-overlay}, the main view overlays the estimated pose, contact state, ground lines, and selected angles on the current frame. The timeline below marks the gait events across the runner clip. Experts use the CVAT annotation controls to inspect frames and correct pose keypoints.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.75\textwidth]{dromia-runner-cvat-panel.png}
+\caption{Runner annotation task with the DromIA overlay.}
+\label{fig:cvat-runner-overlay}
+\end{figure*}
+
+The metrics panel presents the measurements generated from the active pose revision and cached shoe evidence. Figure~\ref{fig:cvat-metrics-panel} shows how the panel separates measurements from the current frame from events associated with individual contacts. It also identifies outputs with insufficient evidence. Gait events and measurements are displayed for review but are not directly editable.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.75\textwidth]{dromia-runner-cvat-metrics-panel.png}
+\caption{Metrics panel within a runner task.}
+\label{fig:cvat-metrics-panel}
+\end{figure*}

@@ -1,0 +1,218 @@
+\section{Methods}
+\label{sec:section_3_methods}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+This section presents how DromIA processes crowded marathon footage to obtain pose estimates, gait events, and biomechanical measurements. The method combines spatial and temporal information and allows experts to review and correct pose estimates when needed.
+
+\subsection{Study data and capture setup}
+\label{sec:subsection_3_1}
+
+This study uses sagittal videos recorded as runners crossed a defined capture area at kilometre~33 of the 2023 Valencia Marathon. The dataset contains four videos from two recording situations, with views from the left and right in each situation. The first situation contains three runners and the second contains fourteen, giving seventeen physical runners in total. The runners selected for analysis were among the highest placed finishers in the marathon and are considered elite runners.
+
+The videos were recorded from a side view using a GoPro HERO9 camera at Full HD resolution (\(1920 \times 1080\) pixels) and a capture rate of 240~frames/s.
+
+The calibrated capture area measures 4~m along the running direction and 6~m across it. Four image points corresponding to its corners define a planar homography between coordinates in the image and on the ground plane.
+
+The evaluation subsets and reference annotations are described in Section~\ref{sec:section_5_experiments}. Ethical considerations and data governance are discussed in Section~\ref{sec:ethics}.
+
+\subsection{DromIA system overview}
+\label{sec:subsection_3_2}
+
+DromIA converts sagittal marathon video into pose trajectories, gait events, and biomechanical measurements. SAM 3.1 segments runners and shoes, and PMPose-B estimates each runner's pose. Temporal left--right correction and shoe assignment are followed by two processing paths. The pose path refines ankle locations using shoe evidence, repairs selected unstable intervals, and provides knee alignment and angular variables. The shoe-contact path estimates the ground line and derives contact events and foot strike pattern. Outputs from one or both paths are combined to calculate biomechanical measurements.
+
+An expert reviews the results through the interface and can correct pose keypoints. Selecting \textit{Update Pose} creates a new pose revision and returns it to pose processing. Measurements are generated from the active revision when requested.
+
+Figure~\ref{fig:system-overview} summarises the processing stages, their dependencies, and the expert revision loop.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fig_system_overview_branched.pdf}
+\caption{DromIA processing pipeline and expert revision loop.}
+\label{fig:system-overview}
+\end{figure*}
+
+\subsection{Runner and shoe segmentation}
+\label{sec:runner-shoe-segmentation}
+
+SAM 3.1 processes each frame of the selected video interval using the prompts ``Runner running'' and ``Running shoe'' \cite{carion2026sam3,meta2026sam31}. It returns a category label, bounding box, segmentation mask, and detection score for each instance.
+
+Temporal mask propagation was disabled because it produced invalid masks in the evaluated MLX implementation. Frames are instead processed independently, and detections are associated using a greedy intersection over union calculation between bounding boxes. Short gaps are retained to bridge missed detections, while ambiguous detections remain unmatched.
+
+Runner tracks are filtered by duration, temporal coverage, horizontal displacement, and mean detection score. Each retained track defines a runner clip at full resolution from its first to last accepted detection while preserving the indices of the source frames. Shoe tracks are retained separately for later assignment. Exact thresholds are listed in Appendix~\ref{app:parameter-settings}.
+
+\subsection{Probabilistic pose estimation}
+\label{sec:probabilistic-pose}
+
+For each runner and frame, PMPose-B (ProbMaskPose), a top-down estimator that combines ProbPose's probabilistic outputs with MaskPose's mask conditioning, receives the source image, runner bounding box, and binary runner mask \cite{purkrabek2026bboxmaskposev2,purkrabek2025probpose,purkrabek2025bboxmaskpose}. It returns a decoded coordinate and normalized spatial distribution for each keypoint, together with estimates of presence, visibility, expected OKS, and localisation error. The system retains the first 17 of the 23 predicted keypoints, corresponding to the COCO order.
+
+The decoded coordinate remains the original PMPose prediction. Each spatial distribution is mapped to the source frame using PMPose's affine centre and scale. The pose distributions and scalar estimates are stored for later processing. No additional constraint from the runner mask is applied because PMPose has already used this mask.
+
+\subsection{Pose processing}
+\label{sec:subsection_3_5}
+
+The original PMPose output and the coordinates produced after each automatic stage are stored separately. Then, processing corrects left--right anatomical labels, may refine ankle positions using shoe masks, and repairs selected unstable intervals. It does not smooth the complete pose sequence.
+
+\subsubsection{Temporal left--right limb correction}
+
+PMPose may correctly localize the knees and ankles while exchanging their left and right labels. Four assignments are considered at each frame: the original labels, swapped knees, swapped ankles, or both pairs swapped. Frame scores combine consistency in knee bend with a preference for retaining the original PMPose assignment, while transition scores favour continuity in keypoint position, knee angle, knee bend, and label assignment.
+
+The joint assignment of labels over the complete runner sequence is represented as a temporal chain model with four states. Each candidate assignment receives a frame score, and each pair of assignments in consecutive frames receives a transition score. Viterbi dynamic programming selects the assignment sequence with the highest score, and forward--backward inference gives the marginal probability of each state at each frame \cite{lafferty2001crf,sutton2012crf}.
+
+A non-original assignment changes the anatomical labels produced by PMPose, so DromIA applies it conservatively. An exchange selected by Viterbi is applied only when the marginal probability of that same state reaches the acceptance threshold; otherwise, the original labels are retained for that frame. The marginal threshold therefore acts as a confidence gate on the temporally informed Viterbi solution. Because this rule is applied after decoding, the final applied sequence is not necessarily the sequence that maximizes the chain score. This is a deliberate trade-off: Viterbi provides a sequence-level proposal, while the marginal rule limits changes when support for a swap is weak. The marginals represent support within the specified chain model and should not be interpreted as calibrated probabilities that an anatomical assignment is correct.
+
+This stage only reassigns existing left and right labels; it does not move or reconstruct keypoints. The scoring terms, acceptance rule, and parameter values are provided in Appendices~\ref{app:method-details} and~\ref{app:parameter-settings}.
+
+\subsubsection{Shoe assignment and ankle refinement}
+
+After left--right limb correction, each shoe track is assigned to a runner using its mask overlap with runner tracks across shared frames. Anatomical side is then assigned from the median distance between the shoe mask and the left and right ankle coordinates. Assignments require sufficient temporal support and a clear margin over the next candidate; ambiguous tracks remain unassigned.
+
+An assigned shoe mask can refine its corresponding ankle. Let \(L(\mathbf{x})\) be the mapped PMPose distribution for the ankle, \(M\) the assigned shoe mask, \(h\) the height of the runner bounding box, and \(d(\mathbf{x},M)\) the Euclidean distance from \(\mathbf{x}\) to the mask. The shoe compatibility map is
+
+\[
+S(\mathbf{x})
+=
+(1-\lambda)
++
+\lambda
+\exp\!\left[
+-\frac{d(\mathbf{x},M)^2}{2(\beta h)^2}
+\right].
+\]
+
+The map equals one on the shoe mask and decreases towards \(1-\lambda\) with distance. The parameter \(\lambda\) controls the strength of the shoe evidence, while \(\beta h\) controls how quickly its influence decreases. The reweighted distribution combines the PMPose and shoe evidence:
+
+\[
+Q(\mathbf{x})
+\propto
+L(\mathbf{x})S(\mathbf{x}).
+\]
+
+The product is normalized to sum to one over the image grid, allowing \(Q(\mathbf{x})\) to be interpreted as a spatial probability distribution. Locations supported by both sources receive greater weight. The candidate at the maximum of \(Q(\mathbf{x})\) replaces the PMPose ankle only when both the reweighted distribution and shoe compatibility improve by the required margins. Otherwise, the original coordinate is retained. Shoe evidence modifies ankles only. The acceptance equations and parameter values are reported in Appendices~\ref{app:method-details} and~\ref{app:parameter-settings}.
+
+Figure~\ref{fig:pose-evidence} illustrates the spatial evidence used in one accepted ankle refinement. From left to right, panel (a) shows the original PMPose prediction, and panel (b) shows that its ankle distribution contains two possible locations. Panel (c) shows the compatibility with the assigned shoe. Multiplying the probability distribution by this compatibility map produces the distribution in panel (d), where the location near the assigned shoe is favoured. Panel (e) shows the accepted ankle location and its displacement from the original prediction.
+
+The three maps use the same colour scale from 0 to 1, but the colours have different meanings. Panels (b) and (d) show spatial probability distributions. For display, each distribution is divided by its maximum, so 1 marks the most likely location within that map and lower values indicate less support. Panel (c) shows shoe compatibility calculated from the distance to the shoe mask, not probability or distance in pixels. In this panel, compatibility is 1 on the shoe mask and decreases towards \(1-\lambda\) with distance.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fig2_pose_evidence.pdf}
+\caption{Example of ankle refinement using PMPose and the assigned shoe mask.}
+\label{fig:pose-evidence}
+\end{figure*}
+
+\subsubsection{Bounded temporal pose repair}
+
+Short unstable intervals are identified using PMPose distribution quality, displacement relative to the current runner bounding-box height, position outside the runner region, bilateral collapse, and simultaneous movement of several core keypoints. Stable observations around an interval act as temporal anchors. Frames outside selected intervals remain unchanged.
+
+CoTracker follows the affected image point between accepted anchors \cite{karaev2024cotracker3}. Its trajectory is used only when the point is visible and reaches the second anchor within the allowed distance. Missing or rejected tracker coordinates are replaced by interpolation between the anchors. A final displacement bound limits abrupt changes in repaired knee and ankle trajectories.
+
+Every modified coordinate retains its original PMPose value and records whether it resulted from a left--right exchange, shoe refinement, CoTracker, interpolation, or the displacement bound. The anomaly rules, anchor conditions, fallback behaviour, and thresholds are reported in Appendices~\ref{app:method-details} and~\ref{app:parameter-settings}.
+
+Bounded temporal repair changes pose coordinates only. It does not change the assigned shoe masks, estimated ground lines, or shoe-contact states. It can affect measurements that depend on the repaired pose, such as knee alignment and angular variables, but it cannot alter initial contact, takeoff, contact time, global flight, cadence, or foot strike classification.
+
+\subsection{Gait events and biomechanical variables}
+\label{sec:subsection_3_6}
+
+Gait events and biomechanical variables are derived from the active pose revision, assigned shoe masks, and calibrated video timebase. Measurements in the image plane use all observable frames. Calibration of the ground plane is required only for step length.
+
+The downstream calculations follow two branches. Assigned shoe masks and estimated ground lines determine contact states, initial contact, and takeoff. Foot strike classification and temporal variables based on contact are calculated from these events. The operational knee-alignment event and angular variables instead depend on pose coordinates and can change after bounded pose repair. Calculation of the video-derived observed flexion and propulsion phases combines both branches. Initial contact and takeoff define the outer limits of the contact period, while knee alignment separates the two phases.
+
+\subsubsection{Ground contact and gait events}
+
+For each assigned shoe mask, the lowest mask pixel at each occupied horizontal position approximates the visible outsole. Each shoe has its own ground anchors. Between anchors the ground height is linearly interpolated. Outside their range the endpoint is extended using the shared runner slope, as detailed in Appendix~\ref{app:simplified-models}.
+
+A shoe is in contact when enough of its outsole lies within the permitted distance of the ground line. A second, more permissive clearance is available only when the contact position lies in the operational heel or forefoot third of the outsole. Temporal consistency rules bridge short gaps caused by missing masks and can join same-foot fragments within the shortest supported gait cycle when no opposite-foot contact intervenes. They also remove contact periods below the minimum duration and refine their boundaries. A missing shoe mask produces an unknown state rather than a state of no contact.
+
+Initial contact is the first contact frame preceded by an observed state of no contact. Takeoff is the final contact frame followed by an observed state of no contact. Contacts crossing a clip boundary are retained as censored, but their duration is not reported. Complete events outside the plausible duration range are retained and marked as low quality rather than discarded.
+
+For each frame \(n\) in a complete contact period, the horizontal separation between the left and right knees is normalized by the runner's bounding-box height \(h_n\) in frame \(n\). The operational knee-alignment event is the frame with the smallest normalized separation:
+
+\[
+\begin{aligned}
+\Delta_{\mathrm{knee}}(n)
+&=
+\frac{
+\left|
+x^{L}_{\mathrm{knee},n}
+-
+x^{R}_{\mathrm{knee},n}
+\right|
+}{h_n}, \\
+n_{\mathrm{KA}}
+&=
+\operatorname*{arg\,min}_{
+n\in\{n_{\mathrm{IC}},\ldots,n_{\mathrm{TO}}\}
+}
+\Delta_{\mathrm{knee}}(n).
+\end{aligned}
+\]
+
+Figure~\ref{fig:gait-events} illustrates the gait events derived from the shoe and pose trajectories. From left to right, panel (a) shows initial contact, when the right shoe first reaches the ground. Panel (b) shows knee alignment, which ends the operational flexion interval and begins the propulsion interval. Panel (c) shows takeoff, when the right shoe leaves the ground. Panel (d) shows the flight period after takeoff and before the next initial contact, during which neither shoe is in contact with the ground.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fig3_gait_events.pdf}
+\caption{Example sequence of the gait events used for temporal measurements.}
+\label{fig:gait-events}
+\end{figure*}
+
+\subsubsection{Temporal variables}
+
+Temporal variables are calculated from calibrated frame timestamps and durations. Contact time spans the complete frames of initial contact and takeoff. DromIA uses the operational knee-alignment event as a video-derived boundary between the flexion and propulsion phases. The flexion phase extends from initial contact to the beginning of the knee-alignment frame, while the propulsion phase includes the knee-alignment frame and extends through the end of the takeoff frame. These labels describe the operational intervals used by DromIA and do not imply direct detection of maximum knee flexion or a force-defined transition.
+
+Global contact is true when either foot is observed in contact. A global flight interval is defined as an interval in which both feet are explicitly observed as not in contact. It is not reported when either foot's contact state is unknown. The exact timestamp equations are given in Appendix~\ref{app:method-details}. For the evaluated videos, which were recorded at a constant frame rate, each frame lasts \(1/240\)~s.
+
+\subsubsection{Classification of foot strike}
+
+Foot strike pattern is estimated from the part of the visible outsole closest to the ground at initial contact. Its mean horizontal position is normalized over the visible outsole and oriented from heel to forefoot using the runner's direction of travel. The resulting value \(p\) ranges from zero at the heel to one at the forefoot. Using the rearfoot boundary \(\theta_R\) and forefoot boundary \(\theta_F\), the class is assigned as follows:
+
+\[
+\operatorname{footstrike}(p)=
+\begin{cases}
+\mathrm{RFS}, & p \leq \theta_R,\\
+\mathrm{MFS}, & \theta_R < p < \theta_F,\\
+\mathrm{FFS}, & p \geq \theta_F.
+\end{cases}
+\]
+
+RFS, MFS, and FFS denote rearfoot, midfoot, and forefoot strike, respectively \cite{hasegawa2007footstrikepatterns}. The evaluated boundaries are \(\theta_R=0.34\) and \(\theta_F=0.66\). No class is produced when initial contact or the required outsole evidence are unavailable. The extraction equations and parameter settings are reported in Appendices~\ref{app:method-details} and~\ref{app:parameter-settings}.
+
+\subsubsection{Angular variables}
+
+The system calculates the internal knee angle, the acute angle between the tibia and the image horizontal, and the angle between the visible outsole and tibia. The outsole direction is estimated by fitting a line to the lower boundary of the shoe mask. The foot--tibia angle is not reported when this boundary is too short or the line fit exceeds the permitted error. All angles are measured at initial contact in the image plane and depend on the sagittal view.
+
+\subsubsection{Cadence}
+\label{sec:cadence}
+
+A complete two step cycle starts and ends with consecutive initial contacts of the same foot. Exactly one initial contact of the opposite foot must occur between them. Let \(D_i^{\mathrm{2step}}\) be the duration of complete cycle \(i\) in milliseconds. DromIA reports the median of these durations as the two step duration for that runner. Because each cycle contains two steps, cadence is
+
+\[
+C
+=
+\frac{2\times 60{,}000}
+{\operatorname{median}_i(D_i^{\mathrm{2step}})}
+\quad\mathrm{steps/min}.
+\]
+
+The factor \(60{,}000\) converts milliseconds to minutes. If no complete cycle is available, DromIA uses the median interval between consecutive contacts of opposite feet. An estimate from only two contacts is labelled as extrapolated. Cadence is not reported with fewer than two usable contacts, and estimates outside the plausible range are withheld from the reported value while the unfiltered estimate is retained.
+
+\subsubsection{Step length}
+\label{sec:step_length}
+
+Step length requires the homography of the ground plane. At each initial contact, DromIA finds the mean position of the visible outsole boundary points near the ground line. If this point is missing in the initial contact frame, DromIA uses the first available point from the same contact period. The selected image point is mapped to the ground plane with the saved homography. Let \(X_i\) be its coordinate along the running direction, in metres. For consecutive initial contacts of opposite feet, step length is
+
+\[
+L_{\mathrm{step},i}
+=
+100\left|X_{i+1}-X_i\right|
+\quad\mathrm{cm}.
+\]
+
+Only displacement along the running direction is used. The factor \(100\) converts metres to centimetres. A step is assigned to the anatomical side of its ending contact.
+
+\subsection{Expert correction and pose propagation}
+\label{sec:expert_correction_propagation}
+
+Keypoints corrected by an expert become fixed anchors. Eligible corrections of the knee and ankle seed CoTracker proposals in nearby unreviewed frames. The tracked location is combined with the stored PMPose distribution, motion consistency, compatibility with limb length, and separation from the opposite joint. Expert anchors and previously reviewed frames remain unchanged.
+
+Each proposal stores its source anchor and preceding pose revision. The expert can inspect the updated sequence, make further corrections, and recalculate the measurements. Appendix~\ref{app:method-details} reports the propagation window and acceptance details. The present study does not evaluate proposal accuracy or its effect on review time.

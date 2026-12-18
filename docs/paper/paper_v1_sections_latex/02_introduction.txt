@@ -1,0 +1,49 @@
+\firstsection{Introduction}
+\maketitle
+
+\label{sec:section_1_introduction}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+Biomechanical gait analysis is widely used to assess running technique and study its associations with running economy and running-related injury \cite{mason2023wearables,vanhooren2024relationship,correia2024riskfactors}. Detailed gait analysis commonly uses marker-based three-dimensional (3D) motion capture as a reference standard in the laboratory \cite{scataglini2024accuracy}. However, these systems require specialised equipment and controlled laboratory conditions, making them difficult to deploy in field settings such as marathons \cite{mason2023wearables,scataglini2024accuracy}. To address this gap, experts use two-dimensional (2D) video tools such as Kinovea software to analyse gait footage \cite{damsted2015runningangles,fernandezgonzalez2020kinovea}. Experts must identify gait events and anatomical landmarks manually \cite{guadagnin2025reliability}. The time required for this analysis limits its routine use and the number of runners that can be assessed \cite{barrett2023implementation}.
+
+2D markerless pose estimation automatically localises anatomical landmarks in video \cite{stenum2021twodimensional,young2023iotrunning}. However, its accuracy depends on the task, viewpoint, and recording conditions \cite{young2023iotrunning,graf2026smartgait}. Marathon footage may show runners in dense groups, causing one runner to partially occlude another \cite{gamezpaya2023footstrikecadence}. In these conditions, a pose estimator may associate an overlapping body part with the wrong person \cite{purkrabek2025bboxmaskpose}. Errors in landmark localisation or the timing of gait events may then affect the derived biomechanical measurements \cite{mundt2024automating2d}. Runner masks and motion across neighbouring frames provide additional evidence for resolving overlap and occlusion. Some estimates remain uncertain and can therefore be presented for expert review \cite{parasuraman2000model,budd2021survey}.
+
+Recent computer vision methods address three parts of this problem. Instance segmentation separates pixels belonging to overlapping runners and shoes, while video segmentation associates objects across frames \cite{kirillov2023segmentanything,ravi2025sam2,carion2026sam3}. Probabilistic pose estimation represents possible keypoint locations and their uncertainty, while mask-conditioned pose estimation can reduce interference from nearby people \cite{purkrabek2025probpose,purkrabek2025bboxmaskpose}. Point tracking follows selected image locations across visible and temporarily occluded intervals \cite{karaev2024cotracker3}.
+
+We propose DromIA\footnote{The name \emph{DromIA} combines the Greek δρόμος (\emph{dr\'omos}), meaning ``race,'' ``course,'' or ``place for running,'' with \emph{IA}, the Spanish initials for \emph{inteligencia artificial}. This Greek root appears in Spanish and English words associated with running and motion, such as \emph{velódromo} and \emph{velodrome}.}, a computer vision system that uses AI to analyse sagittal marathon video. The system combines SAM 3.1 segmentation of runners and shoes \cite{carion2026sam3,meta2026sam31}, PMPose probabilistic pose estimation \cite{purkrabek2026bboxmaskposev2}, and temporal tracking to address occlusion, unstable pose estimates, and left--right ambiguity. Pose coordinates and shoe masks are then used to identify gait events and foot strike patterns and to calculate selected biomechanical variables.
+
+Through an integrated interface, biomechanics experts inspect and correct the automatic pose. Corrections create new pose revisions and can generate proposals, based on the model, for nearby unreviewed frames. Measurements are recalculated from the selected revision, while the original pose and previous revisions remain stored.
+
+The aim of this study is to investigate the feasibility of an integrated computer vision workflow for deriving biomechanical gait information from crowded sagittal marathon footage.
+
+This study addresses the following research questions:
+
+\begin{enumerate}
+
+\item[\textbf{RQ1.}] Do DromIA's stages for processing pose improve estimates of the knees and ankles in sagittal marathon footage?
+
+\item[\textbf{RQ2.}] Can DromIA identify gait events and foot strike patterns from sagittal marathon footage?
+
+\item[\textbf{RQ3.}] How do DromIA's derived gait measurements compare between two sagittal views of the same runner?
+
+\item[\textbf{RQ4.}] How do DromIA's derived biomechanical measurements compare with those obtained through expert manual 2D video analysis?
+
+\end{enumerate}
+
+The four research questions use data with different roles in the evaluation. RQ1 uses the pose development dataset defined in Section~\ref{sec:pose-development-dataset}. RQ2 uses the gait annotation dataset defined in Section~\ref{sec:gait-annotation-dataset}. RQ3 examines consistency between paired sagittal views, while RQ4 uses the expert measurement dataset defined in Section~\ref{sec:expert-measurement-dataset}. Together, these analyses provide a proof of concept evaluation of the proposed methods. The first two datasets are development data, while the third provides a small descriptive comparison with manual expert analysis. The study therefore evaluates feasibility rather than providing independent validation of measurement accuracy.
+
+The principal contribution of this work is DromIA, an integrated system for deriving biomechanical gait information from crowded sagittal marathon footage. Its specific contributions are:
+
+\begin{enumerate}
+
+\item \textbf{Selective processing of pose:} a method that corrects left--right limb assignments, uses shoe evidence to refine ankle locations, and repairs selected unstable intervals rather than smoothing the complete pose sequence.
+
+\item \textbf{Gait analysis method:} a method that combines pose and shoe information to identify gait events and foot strike patterns and derive selected biomechanical measurements.
+
+\item \textbf{Expert review and pose correction:} a workflow that allows experts to inspect and correct pose estimates, propagate corrections as reviewable proposals, recalculate affected measurements, and preserve previous pose revisions. The accuracy of propagated proposals and any reduction in expert time are not evaluated in this study.
+
+\item \textbf{Proof of concept evaluation at several levels:} an assessment covering pose processing, gait events, foot strike classification, comparisons between sagittal views, and a descriptive comparison with biomechanical measurements obtained through manual expert analysis.
+
+\end{enumerate}
+
+The rest of the paper is structured as follows. Section~\ref{sec:section_2_related-work} reviews previous work. Sections~\ref{sec:section_3_methods} and~\ref{sec:section_4_implementation} describe the methods and their implementation. Sections~\ref{sec:section_5_experiments} and~\ref{sec:results} explain the evaluation and report the results. Section~\ref{sec:discussion} discusses the findings and limitations, Section~\ref{sec:ethics} covers ethical considerations, and Section~\ref{sec:conclusion} concludes the paper.

@@ -1,0 +1,79 @@
+\section{Simplified models and development replay}
+\label{app:simplified-models}
+
+\subsection{Automatic repair and identity}
+
+The journal profile retains the four-state temporal assignment and its marginal confidence gate.
+It uses the identity-corrected coordinates directly, omitting the shoe-driven ankle displacement.
+The shoe masks still supply the contact evidence. Automatic repair uses interpolation and the
+final displacement bound without a tracker. If frames \(a<b\) provide valid anchors for one
+keypoint, the position at an intervening frame \(t\) is
+\[
+  \widehat{\mathbf{x}}_t =
+  \mathbf{x}_a + \frac{t-a}{b-a}(\mathbf{x}_b-\mathbf{x}_a).
+\]
+With one usable anchor the estimate is held at that anchor. We record the initial interval
+flags and final repair flags separately because enforcing the displacement bound can affect
+additional samples. The optional propagation of expert edits is a separate operation.
+
+\subsection{Ground and contact}
+
+For a shoe with ordered ground anchors \((x_i,y_i)\), let \(m\) be the bounded slope
+shared by that runner's two shoes. The standard and journal profiles evaluate
+\[
+g(x)=
+\begin{cases}
+y_1+m(x-x_1), & x<x_1,\\
+y_i+(y_{i+1}-y_i)(x-x_i)/(x_{i+1}-x_i),
+ & x_i\leq x<x_{i+1},\\
+y_K+m(x-x_K), & x\geq x_K .
+\end{cases}
+\]
+The interpolation uses successive distinct abscissae, retaining the last observation
+at an exact tie. With one anchor both extensions pass through it. When multiple anchors
+have zero horizontal span, the fitted line \(mx+\operatorname{median}_i(y_i-mx_i)\)
+is used. A missing fit leaves support unknown. The reported linear fit statistic describes
+this summary line, whereas the interpolant passes through the observed anchors.
+
+The journal profile keeps the strict and extremity support tests, gap processing and
+sustained-lift takeoff rule. It omits retrospective onset adjustment. The two endpoints
+must be observable for a duration to enter the error analysis. For a constant acquisition
+rate \(f\), inclusive contact duration simplifies to
+\(1000(n_{\mathrm{TO}}-n_{\mathrm{IC}}+1)/f\) milliseconds. Variable frame durations
+require the timestamp expression in Appendix~\ref{app:method-details}.
+
+For classification alone, let \(y_*=\max_{(x,y)\in\mathcal O}y\), with image height
+increasing downwards. The journal profile uses the fixed set
+\[
+\mathcal B=\{(x,y)\in\mathcal O \mid y\geq y_*-1.5\}.
+\]
+It substitutes \(\mathcal B\) for the adaptive contact set in the position equation,
+retaining direction correction and the 0.34 and 0.66 thresholds. The band is measured
+in image pixels, so its transfer to other resolutions requires testing.
+
+\subsection{Minimal ablation}
+
+The minimal profile further drops the knee-angle change term and the marginal veto,
+uses the fitted straight line throughout, and restricts bridging to short unknown gaps
+without observed opposite-foot contact. It omits the historical fragment merge.
+For a normalized keypoint distribution \(p\) on an actual crop grid of \(N>1\) cells,
+the repair score becomes
+\[
+  Q=1+\frac{\sum_{j:p_j>0}p_j\log p_j}{\log N}.
+\]
+A uniform map gives zero and a point mass gives one. Missing grids and single-cell grids
+have no defined score. This ablation was excluded from the paired replay below.
+
+\subsection{Paired replay on development data}
+
+The replay used seven archived runs, 18 annotated runner views and 58 eligible contacts.
+DromIA reproduced the archived identity paths and corrected coordinates for all 33 tracks.
+We reused the stored shoe associations and compared the archived R1 poses with the
+tracker-free repair using the original assignment rows. Chronological matching maximised
+the number of matches within 250~ms and then minimised absolute onset error.
+Both methods matched 54 contacts and supplied durations for the same 51 references.
+Mean absolute duration error was 16.83~ms for R1 and 12.42~ms for the journal profile.
+The difference is approximately one frame at 240~Hz. Adding synthetic unknown rows at
+absent-runner frames changed the journal denominator to 53. We therefore preserve row
+presence across review and reanalysis. This conditional replay reuses model outputs
+and cannot establish independent accuracy, runtime savings or three-class validity.

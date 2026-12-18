@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from functools import lru_cache
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from zipfile import BadZipFile
 
 import numpy as np
 
@@ -19,42 +21,73 @@ def ensure_sam_cache(
     *,
     cfg: dromia_config.DromiaConfig,
     run_dir: Path,
+    expected_frame_count: int | None = None,
 ) -> Path:
     cache_root = run_dir / "evidence" / "segmentation"
-    manifest_path = cache_root / "manifest.json"
-    if cache_is_valid(manifest_path, video_path, cfg=cfg):
+    validation = validate_cache(
+        cache_root, video_path, cfg=cfg, expected_frame_count=expected_frame_count
+    )
+    if validation.valid:
         return cache_root
 
-    cache_root.mkdir(parents=True, exist_ok=True)
-    video_out = run_dir / "videos" / "sam_masks.mp4"
-    video_out.parent.mkdir(parents=True, exist_ok=True)
     model_root = cfg.repo_root / "models" / "downloads" / "sam3.1-bf16"
     if not model_root.is_dir():
         raise FileNotFoundError("SAM model is missing; run `uv run dromia models install`")
-    sam31_mlx_runner.run_video(
-        sam31_mlx_runner.MlxSamRunConfig(
-            source=video_path.resolve(),
-            output=video_out.resolve(),
-            artifact_root=cache_root.resolve(),
-            prompts=cfg.sam.prompts,
-            model=str(model_root),
-            model_identity=cfg.sam.model_id,
-            model_sha256=cfg.sam.model_sha256,
-            revision=cfg.sam.revision,
-            threshold=cfg.sam.threshold,
-            resolution=cfg.sam.resolution,
-            detect_every=cfg.sam.detect_every,
-            memory_every=cfg.sam.memory_every,
-            memory_mode=cfg.sam.memory_mode,
+    cache_root.parent.mkdir(parents=True, exist_ok=True)
+    video_out = run_dir / "videos" / "sam_masks.mp4"
+    video_out.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=".segmentation-", dir=cache_root.parent) as temp_dir:
+        staging = Path(temp_dir)
+        generated = staging / "cache"
+        preview = staging / video_out.name
+        sam31_mlx_runner.run_video(
+            sam31_mlx_runner.MlxSamRunConfig(
+                source=video_path.resolve(),
+                output=preview.resolve(),
+                artifact_root=generated.resolve(),
+                prompts=cfg.sam.prompts,
+                model=str(model_root),
+                model_identity=cfg.sam.model_id,
+                model_sha256=cfg.sam.model_sha256,
+                revision=cfg.sam.revision,
+                threshold=cfg.sam.threshold,
+                resolution=cfg.sam.resolution,
+                detect_every=cfg.sam.detect_every,
+                memory_every=cfg.sam.memory_every,
+                memory_mode=cfg.sam.memory_mode,
+            )
         )
-    )
+        validation = validate_cache(
+            generated, video_path, cfg=cfg, expected_frame_count=expected_frame_count
+        )
+        if not validation.valid:
+            raise ValueError(f"Generated segmentation cache is invalid: {validation.reason}")
+
+        previous = staging / "previous"
+        if cache_root.exists():
+            cache_root.rename(previous)
+        try:
+            generated.rename(cache_root)
+        except OSError:
+            if previous.exists():
+                previous.rename(cache_root)
+            raise
+        if preview.exists():
+            preview.replace(video_out)
+    _cached_frame_masks.cache_clear()
     return cache_root
 
 
 def cache_is_valid(
-    manifest_path: Path, video_path: Path, *, cfg: dromia_config.DromiaConfig
+    manifest_path: Path,
+    video_path: Path,
+    *,
+    cfg: dromia_config.DromiaConfig,
+    expected_frame_count: int | None = None,
 ) -> bool:
-    return validate_cache(manifest_path.parent, video_path, cfg=cfg).valid
+    return validate_cache(
+        manifest_path.parent, video_path, cfg=cfg, expected_frame_count=expected_frame_count
+    ).valid
 
 
 class CacheValidation:
@@ -64,7 +97,11 @@ class CacheValidation:
 
 
 def validate_cache(
-    cache_root: Path, video_path: Path, *, cfg: dromia_config.DromiaConfig
+    cache_root: Path,
+    video_path: Path,
+    *,
+    cfg: dromia_config.DromiaConfig,
+    expected_frame_count: int | None = None,
 ) -> CacheValidation:
     manifest_path = cache_root / "manifest.json"
     if not manifest_path.is_file():
@@ -91,7 +128,9 @@ def validate_cache(
         mismatch = manifest_mismatch(data, expected)
         if mismatch is not None:
             return CacheValidation(False, mismatch)
-        return validate_portable_frames(data, frames, cache_root, video_path)
+        return validate_portable_frames(
+            data, frames, cache_root, video_path, expected_frame_count=expected_frame_count
+        )
 
     return CacheValidation(False, "unsupported cache format")
 
@@ -104,21 +143,40 @@ def manifest_mismatch(data: dict[str, object], expected: dict[str, object]) -> s
 
 
 def validate_portable_frames(
-    data: dict[str, object], frames: list[Path], cache_root: Path, video_path: Path
+    data: dict[str, object],
+    frames: list[Path],
+    cache_root: Path,
+    video_path: Path,
+    *,
+    expected_frame_count: int | None = None,
 ) -> CacheValidation:
     if data.get("video_sha256") != file_sha256(video_path):
         return CacheValidation(False, "video SHA-256 does not match")
     if data.get("complete") is not True:
         return CacheValidation(False, "cache is not marked complete")
-    frames_written = int(data.get("frames_written", -1))
-    if frames_written != len(frames):
+    frames_written = data.get("frames_written")
+    if type(frames_written) is not int or frames_written != len(frames):
         return CacheValidation(False, "frame artifact count does not match manifest")
-    indices = [frame_index(path) for path in frames]
+    if expected_frame_count is not None and frames_written != expected_frame_count:
+        return CacheValidation(
+            False, f"cache covers {frames_written} of {expected_frame_count} decoded source frames"
+        )
+    try:
+        indices = [frame_index(path) for path in frames]
+    except ValueError as exc:
+        return CacheValidation(False, str(exc))
     if indices != list(range(frames_written)):
         return CacheValidation(False, "frame artifacts are not contiguous from zero")
     checksum_error = verify_checksums(cache_root)
     if checksum_error is not None:
         return CacheValidation(False, checksum_error)
+    for index, path in enumerate(frames):
+        try:
+            with np.load(path, allow_pickle=False) as frame:
+                if int(frame["frame_index"]) != index:
+                    return CacheValidation(False, f"embedded frame index mismatch: {path.name}")
+        except (BadZipFile, EOFError, KeyError, OSError, TypeError, ValueError):
+            return CacheValidation(False, f"unreadable frame index: {path.name}")
     return CacheValidation(True)
 
 

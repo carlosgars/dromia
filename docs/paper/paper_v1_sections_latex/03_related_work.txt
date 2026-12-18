@@ -1,0 +1,53 @@
+\section{Related Work}
+\label{sec:section_2_related-work}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+This section reviews previous work related to running gait analysis, markerless pose estimation, and expert review in AI assisted analysis. It considers the capabilities and limitations of existing approaches and identifies the research gap addressed in this work.
+
+\subsection{Manual and field 2D running analysis}
+\label{sec:subsection_2_1}
+
+Running gait is analysed using laboratory motion capture, wearable sensors, or methods based on video \cite{mason2023wearables,souza2016videorunning}. Laboratory systems provide detailed 3D information, while 2D video provides a simpler way to inspect selected movements outside the laboratory \cite{souza2016videorunning}. However, the measurements obtained from 2D video depend on how the footage is recorded, including camera position, frame rate, and viewing plane \cite{souza2016videorunning}.
+
+Manual 2D analysis is not equally reliable for every measure. Studies find good repeatability for some measurements in the sagittal plane, but results vary between raters, sessions, variables, and viewing planes \cite{damsted2015runningangles,reinking2018runninggait,guadagnin2025reliability}. Repeatability does not necessarily mean agreement with a 3D reference. A systematic review finds that 2D running joint angles generally show stronger reliability than validity, particularly outside the sagittal plane \cite{leporace2023validity}. Kinovea has also been compared with 3D systems during walking, but these results cannot be applied directly to running \cite{damsted2015runningangles,fernandezgonzalez2020kinovea}.
+
+Manual video analysis follows a defined expert workflow. The expert reviews the footage, identifies gait events, and marks anatomical landmarks or measures angles in selected frames. This does not necessarily require annotating every body point in every frame \cite{souza2016videorunning,guadagnin2025reliability}. Foot strike pattern and step rate are common measurements obtained from 2D running video \cite{deoliveira2019footstrike,meyer2018footstrike}. A clinical implementation study finds that the time required to complete the full assessment protocol makes it difficult for clinicians to use manual 2D analysis regularly \cite{barrett2023implementation}. Automation could reduce this workload, provided that its measurements agree with expert manual analysis.
+
+Video recorded during a marathon illustrates both the usefulness and limitations of 2D gait analysis in field settings. In a study of the Tokyo Olympic marathon, two coaches used Kinovea software (version 0.9.3 for Windows) to analyse footage recorded from the side at 100~frames/s and classify foot strike pattern for 51 male athletes at the 5~km point \cite{damsted2015runningangles,fernandezgonzalez2020kinovea,gamezpaya2023footstrikecadence}. They also estimated cadence for the top eight finishers using broadcast footage \cite{gamezpaya2023footstrikecadence}. The authors could not classify three strikes by the right foot and reported difficulties when runners obscured one another in groups, limiting which runners and measurements could be analysed.
+
+
+\subsection{Automated markerless gait measurement}
+\label{sec:subsection_2_2}
+
+Automated markerless gait systems use pose estimation to locate anatomical landmarks, represented as image keypoints, and calculate biomechanical measurements from video. Stenum et al. use OpenPose to estimate gait events, spatial and temporal variables, and angles of the lower limbs from videos of walking \cite{stenum2021twodimensional}. Young et al. use BlazePose to estimate contact time, swing time, step time, cadence, knee flexion, and the location of foot strike during treadmill running \cite{young2023iotrunning}. Gomez-Gomez et al. compare pose and point trackers, together with post-processing, for estimating trunk, hip, and knee angles from sprint footage \cite{gomez2025visualtrackers}.
+
+Markerless gait measurements depend on both landmark localisation and the timing of gait events. An error at either stage can affect the final result. For example, correctly located landmarks can still produce an incorrect contact time if initial contact or takeoff is assigned to the wrong frame. Mundt et al. show that errors in pose estimation and in the timing of gait events affect biomechanical measurements differently \cite{mundt2024automating2d}. Markerless systems should be evaluated using their final gait events and biomechanical measurements, not only their pose accuracy.
+
+Results from one setting may not transfer to another. The evaluations above concern unobstructed walking, isolated treadmill running, or sprinting rather than overlapping runners in marathon footage. A SMARTGAIT pilot with five participants also reported lower performance during perturbed than normal walking, with descriptive differences between camera views \cite{graf2026smartgait}. Each system requires evaluation in its intended environment and for its reported measurements.
+
+\subsection{Pose estimation in crowded video}
+\label{sec:subsection_2_3}
+
+Pose estimators generally use top-down or bottom-up strategies. Top-down methods such as ViTPose estimate keypoints within a detected person region \cite{xu2022vitpose}. In crowded scenes, this rectangular region may contain body parts from several people, causing a keypoint to be assigned to the wrong person. Bottom-up methods such as DeepCut instead detect candidates for body parts across the image and group them using appearance and geometric information \cite{pishchulin2016deepcut}. This avoids separate person crops but retains the problem of assigning each body part to the correct person.
+
+When a person region contains limbs from nearby runners, a mask defined at the pixel level provides a more precise estimate of which pixels belong to the target runner. SAM introduced promptable image segmentation \cite{kirillov2023segmentanything}, SAM 2 extended it to video \cite{ravi2025sam2}, and SAM 3 added concept prompts for detecting and tracking matching instances \cite{carion2026sam3}.
+
+Conventional scores from pose heatmaps do not necessarily represent calibrated probabilities. ProbPose predicts a calibrated spatial distribution for each keypoint, together with estimates that the keypoint lies outside the prediction region or is not visible \cite{purkrabek2025probpose}. MaskPose conditions pose estimation on both a person bounding box and an instance mask \cite{purkrabek2025bboxmaskpose}. These two peer-reviewed methods provide the probabilistic formulation and mask conditioning used in DromIA's pose-estimation stage.
+
+Temporal information is used to reduce bilateral labelling failures in pose sequences. Huang et al. use a temporal prior based on the discrete cosine transform while fitting a body model, specifically to alleviate leg swaps introduced by a 2D pose estimator \cite{huang2017markerless}. Buizza et al. report fewer left--right joint inversions when pose estimates are combined with tracking based on a Kalman filter \cite{buizza2020dataassimilation}. These studies motivate the use of temporal evidence for this failure mode, but neither defines the discrete correction model with four states proposed here.
+
+An ankle may disappear for several frames even though visible positions before and after the occlusion constrain its trajectory. Video segmentation propagates an object mask, whereas point tracking follows selected image locations. CoTracker estimates the trajectory and visibility of each queried point across the video, including through occluded intervals \cite{karaev2024cotracker3}. It does not assign anatomical meaning to the point or guarantee that it remains attached to the intended runner or body part. Its trajectories therefore require anatomical and endpoint checks before use in pose repair.
+
+\subsection{Expert review in analysis using AI}
+\label{sec:subsection2_4}
+
+Automation can support different stages of a workflow. Parasuraman et al. distinguish information acquisition, information analysis, decision and action selection, and action implementation \cite{parasuraman2000model}. This framework allows tasks such as landmark localisation and metric calculation to be automated while experts retain responsibility for reviewing and interpreting the results.
+
+Automation can also lead to inappropriate reliance. Research on automation bias shows that users may accept incorrect suggestions or fail to notice information that the system does not flag \cite{parasuraman2010complacency,goddard2012automationbias}. These effects depend on the task and interface.
+
+Systems that include expert review in medical imaging provide a precedent in which experts inspect and refine model predictions within an automated analysis workflow \cite{budd2021survey}.
+
+\subsection{Research gap}
+\label{sec:subsection_2_5}
+
+Previous work evaluates markerless gait analysis, probabilistic pose estimation, point tracking, and expert review separately. Markerless gait studies concern walking, isolated treadmill running, or sprinting rather than crowded marathon footage \cite{stenum2021twodimensional,young2023iotrunning,gomez2025visualtrackers}. Pose estimation and point tracking studies evaluate model outputs rather than subsequent gait events and biomechanical measurements \cite{purkrabek2025probpose,purkrabek2025bboxmaskpose,karaev2024cotracker3}. Medical imaging provides a precedent for expert review within automated analysis, but does not establish reduced effort or improved gait measurements \cite{budd2021survey}. We found no study combining runner and shoe masks, probabilistic keypoint estimates, point trajectories, and expert review to derive biomechanical measurements from sagittal marathon video. We provide a proof of concept evaluation of this combination; evaluation of expert interaction remains future work.

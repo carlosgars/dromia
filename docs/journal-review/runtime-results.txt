@@ -1,0 +1,16 @@
+OpenCV 4.13.0 threads 8 numpy 2.2.6
+005507 64 frames, seconds seek/sequential [0.6793, 0.0444]
+092655 64 frames, seconds seek/sequential [0.6999, 0.0478]
+32 shoe masks, curve + two probe distances, seconds full/cropped [0.4431, 0.0489]
+Run | frames | decompressed GiB | tracks | different displacements | max delta px | changed acceptances
+005507 256 4.407 1 1 30.83 []
+010103 303 6.352 1 1 68.59 []
+010407 320 5.261 1 1 10.42 []
+010701 503 12.282 3 3 63.56 []
+012814 502 13.626 3 3 43.37 []
+014027 824 22.035 10 10 89.23 []
+092655 1017 25.847 14 14 66.03 []
+Archived stage seconds {'initialization': 0.0, 'segmentation': 74.48, 'pose': 1691.53, 'refinement': 467.51, 'finalizing': 0.0}
+videos files 21 MB 1125.16
+posterior/posteriors files 8300 MB 322.02
+pose files 35 MB 25.01

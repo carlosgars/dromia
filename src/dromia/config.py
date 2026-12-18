@@ -55,6 +55,7 @@ class ShoeTrackAssignmentConfig(FrozenModel):
 
 
 class ShoeRefinementConfig(FrozenModel):
+    enabled: bool = True
     compatibility_strength: float = 0.65
     sigma_bbox_height_fraction: float = 0.04
     min_peak_ratio_for_relocation: float = 5.0
@@ -66,6 +67,8 @@ class CalibrationConfig(FrozenModel):
 
 
 class AutoPoseRepairConfig(FrozenModel):
+    tracker_enabled: bool = True
+    quality_measure: Literal["legacy", "grid_entropy"] = "legacy"
     joint_ids: tuple[int, ...] = (5, 6, 11, 12, 13, 14, 15, 16)
     per_joint_trigger_ids: tuple[int, ...] = (13, 14, 15, 16)
     mixed_pose_core_joint_ids: tuple[int, ...] = (5, 6, 11, 12)
@@ -131,6 +134,12 @@ class GaitAnalysisConfig(FrozenModel):
     cadence_min_spm: float = 100.0
     cadence_max_spm: float = 260.0
     ground_percentile: float = 94.0
+    interpolate_ground_anchors: bool = True
+    landing_policy: Literal["refined", "direct"] = "refined"
+    strike_region: Literal["adaptive", "bottom_band"] = "adaptive"
+    strike_band_px: float = Field(default=1.5, gt=0.0)
+    gap_policy: Literal["historical", "unknown_only", "none"] = "historical"
+    trim_takeoff: bool = True
     ground_line_candidate_quantile: float = 94.0
     ground_line_bin_count: int = 12
     ground_line_min_candidates_per_bin: int = 8
@@ -194,3 +203,31 @@ class DromiaConfig(FrozenModel):
         default_factory=TemporalBiomechanicsConfig
     )
     gait_analysis: GaitAnalysisConfig = Field(default_factory=GaitAnalysisConfig)
+
+    def journal_profile(self, *, minimal: bool = False) -> DromiaConfig:
+        """Keep acquisition and model settings while simplifying pose and gait."""
+        temporal = self.temporal_biomechanics
+        if minimal:
+            temporal = temporal.model_copy(
+                update={"posterior_swap_threshold": 0.0, "angle_weight": 0.0}
+            )
+        return self.model_copy(
+            update={
+                "temporal_biomechanics": temporal,
+                "shoe_refinement": self.shoe_refinement.model_copy(update={"enabled": False}),
+                "auto_pose_repair": self.auto_pose_repair.model_copy(
+                    update={
+                        "tracker_enabled": False,
+                        "quality_measure": "grid_entropy" if minimal else "legacy",
+                    }
+                ),
+                "gait_analysis": self.gait_analysis.model_copy(
+                    update={
+                        "interpolate_ground_anchors": not minimal,
+                        "landing_policy": "direct",
+                        "strike_region": "bottom_band",
+                        "gap_policy": "unknown_only" if minimal else "historical",
+                    }
+                ),
+            }
+        )

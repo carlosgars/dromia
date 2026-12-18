@@ -683,23 +683,39 @@ def enforce_final_step_bound(
                 if not violations.size:
                     break
                 points = sorted(
-                    {value for t in map(int, violations) for value in (max(0, t - 1), t)}
+                    {
+                        value
+                        for t in map(int, violations)
+                        for value in (max(0, t - 1), t)
+                        if np.all(np.isfinite(repaired[value, obj_idx, joint_id]))
+                    }
                 )
                 changed = False
                 for start, end in contiguous_index_runs(np.asarray(points, dtype=np.int32)):
                     left = start - 1
                     right = end + 1
-                    if left >= 0 and right < len(repaired):
+                    # Missing coordinates split the repair domain: never let a
+                    # NaN endpoint erase an otherwise finite prediction.
+                    if (
+                        left >= 0
+                        and right < len(repaired)
+                        and (
+                            np.all(np.isfinite(repaired[left, obj_idx, joint_id]))
+                            and np.all(np.isfinite(repaired[right, obj_idx, joint_id]))
+                        )
+                    ):
                         p0 = repaired[left, obj_idx, joint_id].copy()
                         p1 = repaired[right, obj_idx, joint_id].copy()
                         for t in range(start, end + 1):
                             alpha = (t - left) / (right - left)
                             repaired[t, obj_idx, joint_id] = (1.0 - alpha) * p0 + alpha * p1
-                    elif left >= 0:
+                    elif left >= 0 and np.all(np.isfinite(repaired[left, obj_idx, joint_id])):
                         repaired[start : end + 1, obj_idx, joint_id] = repaired[
                             left, obj_idx, joint_id
                         ]
-                    elif right < len(repaired):
+                    elif right < len(repaired) and np.all(
+                        np.isfinite(repaired[right, obj_idx, joint_id])
+                    ):
                         repaired[start : end + 1, obj_idx, joint_id] = repaired[
                             right, obj_idx, joint_id
                         ]
@@ -721,7 +737,7 @@ def enforce_final_step_bound(
                 delta = current - previous
                 distance = float(np.linalg.norm(delta))
                 maximum = cfg.final_max_step_norm * float(heights[t, obj_idx])
-                if distance <= maximum or distance <= 1e-9:
+                if not np.isfinite(maximum) or distance <= maximum or distance <= 1e-9:
                     continue
                 repaired[t, obj_idx, joint_id] = previous + delta * (maximum / distance)
                 flagged[t, obj_idx, joint_id] = True

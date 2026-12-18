@@ -32,6 +32,18 @@ MEASUREMENT_WINDOW_JOINTS = (5, 6, 11, 12, 13, 14, 15, 16)
 EPS = 1e-8
 
 
+@dataclass(slots=True, frozen=True)
+class ShoeOutline:
+    """Reusable mask measurements for comparing detectors without retaining full images."""
+
+    frame_idx: int
+    runner_id: int
+    side: str
+    score: float
+    curve: np.ndarray
+    frame_width: int
+
+
 @dataclass(slots=True)
 class ShoeFrame:
     frame_idx: int
@@ -47,6 +59,7 @@ class ShoeFrame:
     floor_candidate_eligible: bool = True
     ground_y: float | None = None
     ground_step_index: int | None = None
+    ground_fit: GroundLine | None = None
     ground_line_slope: float | None = None
     ground_line_intercept: float | None = None
     ground_line_r2: float | None = None
@@ -58,6 +71,8 @@ class ShoeFrame:
     contact_position: float | None = None
     contact: bool | None = None
     contact_source: str = "unknown"
+    observed_contact: bool | None = None
+    region_source: str = "strict"
     contact_point_xy: tuple[float, float] | None = None
     foot_axis_xy: tuple[float, float] | None = None
     foot_axis_rmse_px: float | None = None
@@ -73,24 +88,44 @@ class GroundLine:
     bin_count: int
     quality: str
     anchors: tuple[tuple[float, float], ...] = ()
+    fit_source: str = "provided"
+    interpolate: bool = True
+
+    def __post_init__(self) -> None:
+        # Keep equal-x anchors in observation order, including after a JSON round trip.
+        anchors = tuple(sorted(((float(x), float(y)) for x, y in self.anchors), key=lambda a: a[0]))
+        object.__setattr__(self, "anchors", anchors)
 
     def y_at(self, x: float) -> float:
-        if len(self.anchors) >= 2:
-            xs = [a[0] for a in self.anchors]
-            ys = [a[1] for a in self.anchors]
-            order = np.argsort(xs)
-            xs_sorted = np.asarray(xs, dtype=np.float64)[order]
-            ys_sorted = np.asarray(ys, dtype=np.float64)[order]
-            if xs_sorted[-1] - xs_sorted[0] > EPS:
-                if x < xs_sorted[0]:
-                    return float(ys_sorted[0] + self.slope * (x - xs_sorted[0]))
-                if x > xs_sorted[-1]:
-                    return float(ys_sorted[-1] + self.slope * (x - xs_sorted[-1]))
-                return float(np.interp(x, xs_sorted, ys_sorted))
-        elif len(self.anchors) == 1:
-            x0, y0 = self.anchors[0]
-            return float(y0 + self.slope * (x - x0))
+        if self.interpolate and self.anchors:
+            left, right = self.anchors[0], self.anchors[-1]
+            if len(self.anchors) == 1 or right[0] - left[0] > EPS:
+                if x < left[0] or x > right[0]:
+                    x0, y0 = left if x < left[0] else right
+                    return y0 + self.slope * (x - x0)
+                xs, ys = zip(*self.anchors, strict=True)
+                return float(np.interp(x, xs, ys))
         return self.slope * x + self.intercept
+
+    @classmethod
+    def from_summary(cls, values: dict[str, Any]) -> GroundLine:
+        """Restore the function exported in a runner's ground_lines record."""
+        return cls(
+            **{
+                k: values[k]
+                for k in (
+                    "slope",
+                    "intercept",
+                    "r2",
+                    "candidate_count",
+                    "bin_count",
+                    "quality",
+                    "anchors",
+                    "fit_source",
+                    "interpolate",
+                )
+            }
+        )
 
 
 @dataclass(slots=True)
@@ -112,6 +147,9 @@ class ContactEvent:
     strike_contact_fraction: float
     strike_shoe_score: float
     strike_direction_source: str
+    strike_region_source: str = "not_observed"
+    strike_region_sample_count: int = 0
+    strike_region_fraction: float = 0.0
     inferred_contact_frames: int = 0
     inferred_contact_fraction: float = 0.0
     contact_sources: tuple[str, ...] = ()
@@ -127,7 +165,7 @@ def analyze_gait(
     object_ids: list[int] | np.ndarray,
     pose_xy: np.ndarray,
     bboxes_xyxy: np.ndarray,
-    shoe_assignments: list[dromia_dto.ShoeAssignment],
+    shoe_assignments: list[dromia_dto.ShoeAssignment] | list[ShoeOutline],
     fps: float,
     cfg: dromia_config.GaitAnalysisConfig,
     source_pose: str = "temporal_biomechanics",
@@ -188,7 +226,7 @@ def analyze_gait(
         directions=directions,
         ground_lines=ground_lines,
     )
-    ground_model = ground_model_summary(shoe_frames)
+    ground_model = ground_model_summary(shoe_frames, cfg)
     shoe_lookup = {(x.frame_idx, x.runner_id, x.side): x for x in shoe_frames}
     runner_payload: dict[str, Any] = {}
     for obj_idx, runner_id_raw in enumerate(runners):
@@ -219,7 +257,10 @@ def analyze_gait(
             )
             row["measurement_window_included"] = bool(measurable[t])
             frame_rows.append(row)
-        event_rows = enrich_events(events, frame_rows, timing, calibration)
+        # Select frames first. Sample geometry once after any reviewer changes.
+        event_rows = [asdict(event) for event in events]
+        for event in event_rows:
+            add_stance_phases(event, frame_rows, timing)
         assign_event_ids(event_rows)
         refresh_event_geometry(event_rows, frame_rows, calibration)
         for event in event_rows:
@@ -271,12 +312,22 @@ def analyze_gait(
         "coordinate_system": "image_xy_x_right_y_down",
         "angle_convention": "2d_image_plane_degrees",
         "ground_model": ground_model,
+        "contact_policy": {
+            "landing": cfg.landing_policy,
+            "trim_takeoff": cfg.trim_takeoff,
+            "gap": cfg.gap_policy,
+            "strike_region": cfg.strike_region,
+            "strike_band_px": cfg.strike_band_px,
+        },
         "frame_count": len(frames),
         "runners": runner_payload,
         "limitations": [
             "Angles are 2D image-plane projections and are not perspective corrected.",
-            "Ground contact uses one robust spatial line per runner and shoe, with a "
-            "jointly estimated and physically bounded camera-tilt slope.",
+            (
+                "Ground uses per-shoe stance anchors and a shared runner slope for extrapolation."
+                if cfg.interpolate_ground_anchors
+                else "Ground uses a shared runner slope and a separate intercept for each shoe."
+            ),
             "Contact timing precision is limited to one video frame.",
             "Contact intervals touching a clip boundary are reported as censored.",
             "Metric distances are reported only for valid ground-plane calibration.",
@@ -286,7 +337,9 @@ def analyze_gait(
     }
 
 
-def ground_model_summary(frames: list[ShoeFrame]) -> dict[str, Any]:
+def ground_model_summary(
+    frames: list[ShoeFrame], cfg: dromia_config.GaitAnalysisConfig
+) -> dict[str, Any]:
     lines = {
         str(runner_id): runner_ground_lines(runner_id, frames)
         for runner_id in sorted({item.runner_id for item in frames})
@@ -302,7 +355,13 @@ def ground_model_summary(frames: list[ShoeFrame]) -> dict[str, Any]:
     }
     return {
         "model": "per_runner_per_shoe_spatial_lines",
-        "equation": "y = slope * x + intercept",
+        "equation": (
+            "linear interpolation between ordered anchors, shared slope outside support"
+            if cfg.interpolate_ground_anchors
+            else "y = slope * x + intercept"
+        ),
+        "query_x": "median x within one pixel of the sampled bottom",
+        "linear_fit_r2_only": True,
         "runner_slopes": runner_slopes,
         "runner_angles_deg": {
             runner_id: float(np.degrees(np.arctan(slope)))
@@ -336,60 +395,6 @@ def measurement_window_frame_mask(
     return np.all(finite & inside, axis=1)
 
 
-def enrich_events(
-    events: list[ContactEvent],
-    rows: list[dict[str, Any]],
-    timing: dromia_timebase.VideoTimebase,
-    calibration: dromia_calibration.GroundCalibration | None,
-) -> list[dict[str, Any]]:
-    """Attach event-frame geometry so events are useful without joining the frame table."""
-
-    by_frame = {int(row["frame_idx"]): row for row in rows}
-    output: list[dict[str, Any]] = []
-    for event in events:
-        item = asdict(event)
-        add_stance_phases(item, rows, timing)
-        for phase, frame_idx in (
-            ("landing", event.landing_frame),
-            ("takeoff", event.takeoff_frame),
-        ):
-            row = {} if frame_idx is None else by_frame.get(frame_idx, {})
-            prefix = event.side
-            for metric in (
-                "foot_tibia_angle_deg",
-                "tibia_horizontal_angle_deg",
-                "knee_angle_deg",
-            ):
-                item[f"{phase}_{metric}"] = row.get(f"{prefix}_{metric}")
-            item[f"{phase}_torso_lean_deg"] = row.get("torso_lean_deg")
-            item[f"{phase}_torso_posture"] = row.get("torso_posture")
-        landing_row = {} if event.landing_frame is None else by_frame.get(event.landing_frame, {})
-        contact_point = landing_row.get(f"{event.side}_contact_point_xy")
-        if contact_point is None and event.landing_frame is not None:
-            max_search = (
-                int(event.takeoff_frame)
-                if event.takeoff_frame is not None
-                else int(event.landing_frame) + 10
-            )
-            for search_frame in range(int(event.landing_frame), max_search + 1):
-                candidate = by_frame.get(search_frame, {}).get(f"{event.side}_contact_point_xy")
-                if candidate is not None:
-                    contact_point = candidate
-                    break
-        item["landing_contact_point_xy"] = contact_point
-        item["landing_contact_point_m"] = project_point(
-            calibration, contact_point, require_inside=True
-        )
-        item["landing_contact_point_raw_m"] = project_point(
-            calibration, contact_point, require_inside=False
-        )
-        item["landing_contact_point_in_calibration"] = bool(
-            item["landing_contact_point_m"] is not None
-        )
-        output.append(item)
-    return output
-
-
 def refresh_event_geometry(
     events: list[dict[str, Any]],
     rows: list[dict[str, Any]],
@@ -401,15 +406,8 @@ def refresh_event_geometry(
         side = str(event["side"])
         landing = event.get("landing_frame")
         takeoff = event.get("takeoff_frame")
-        event["contact_frames"] = (
-            (int(takeoff) - int(landing) + 1)
-            if (landing is not None and takeoff is not None)
-            else sum(
-                (landing is None or frame >= int(landing))
-                and (takeoff is None or frame <= int(takeoff))
-                for frame in known_frames
-            )
-        )
+        if landing is not None and takeoff is not None:
+            event["contact_frames"] = int(takeoff) - int(landing) + 1
         event["first_flight_frame"] = next(
             (frame for frame in known_frames if takeoff is not None and frame > int(takeoff)),
             None,
@@ -425,15 +423,16 @@ def refresh_event_geometry(
                 event[f"{phase}_{metric}"] = row.get(f"{side}_{metric}")
             event[f"{phase}_torso_lean_deg"] = row.get("torso_lean_deg")
             event[f"{phase}_torso_posture"] = row.get("torso_posture")
-        landing_row = {} if landing is None else by_frame.get(int(landing), {})
-        contact_point = landing_row.get(f"{side}_contact_point_xy")
-        if contact_point is None and landing is not None:
+        contact_point = point_frame = None
+        if landing is not None:
             max_search = int(takeoff) if takeoff is not None else int(landing) + 10
             for search_frame in range(int(landing), max_search + 1):
                 candidate = by_frame.get(search_frame, {}).get(f"{side}_contact_point_xy")
                 if candidate is not None:
                     contact_point = candidate
+                    point_frame = search_frame
                     break
+        event["landing_contact_point_frame"] = point_frame
         event["landing_contact_point_xy"] = contact_point
         event["landing_contact_point_m"] = project_point(
             calibration, contact_point, require_inside=True
@@ -497,8 +496,14 @@ def recompute_event_flights(
             current["same_foot_flight_time_ms"] = to_ms(current["same_foot_flight_time_s"])
 
 
+def shoe_curve_and_width(item: dromia_dto.ShoeAssignment | ShoeOutline) -> tuple[np.ndarray, int]:
+    if isinstance(item, ShoeOutline):
+        return item.curve, item.frame_width
+    return lower_curve(item.mask), item.mask.shape[1] if item.mask is not None else 0
+
+
 def analyze_shoes(
-    assignments: list[dromia_dto.ShoeAssignment],
+    assignments: list[dromia_dto.ShoeAssignment] | list[ShoeOutline],
     bboxes: np.ndarray,
     frame_indices: np.ndarray,
     object_ids: np.ndarray,
@@ -514,7 +519,7 @@ def analyze_shoes(
     for item in assignments:
         if item.runner_id not in obj_pos or item.frame_idx not in frame_pos:
             continue
-        curve = lower_curve(item.mask) if item.mask is not None else np.empty((0, 2), np.float32)
+        curve, frame_width = shoe_curve_and_width(item)
         max_y = float(np.max(curve[:, 1])) if len(curve) else None
         ground_x = None
         if max_y is not None:
@@ -525,7 +530,6 @@ def analyze_shoes(
         bbox_height = (
             float(bbox[3] - bbox[1]) if np.isfinite(bbox).all() and bbox[3] > bbox[1] else None
         )
-        frame_width = float(item.mask.shape[1]) if item.mask is not None else 0.0
         edge_margin = cfg.ground_line_frame_edge_margin_fraction * frame_width
         floor_candidate_eligible = bool(
             frame_width <= 0.0
@@ -553,8 +557,9 @@ def analyze_shoes(
             if item.max_y is None or item.ground_x is None:
                 continue
             line = fitted_lines.get((item.runner_id, item.side))
-            if line is None:
+            if line is None or line.quality == "not_available":
                 continue
+            item.ground_fit = line
             item.ground_y = line.y_at(item.ground_x)
             if line.anchors:
                 item.ground_step_index = int(
@@ -587,6 +592,8 @@ def analyze_shoes(
                     cfg=cfg,
                 )
             for item in foot:
+                if item.ground_y is None:
+                    continue
                 t, o = frame_pos[item.frame_idx], obj_pos[item.runner_id]
                 height = max(float(bboxes[t, o, 3] - bboxes[t, o, 1]), 1.0)
                 strict_tolerance = max(
@@ -620,8 +627,10 @@ def analyze_shoes(
                     and extremity_fraction >= cfg.min_extremity_contact_curve_fraction
                 )
                 item.contact = strict_contact or extremity_contact
+                item.observed_contact = item.contact
                 item.contact_source = "direct" if item.contact else "observed_non_contact"
                 if extremity_contact and not strict_contact:
+                    item.region_source = "extremity"
                     item.contact_fraction = extremity_fraction
                     item.contact_position = extremity_position
                 else:
@@ -671,14 +680,16 @@ def fit_per_shoe_ground_lines(
     for item in frames:
         if item.ground_x is not None and item.max_y is not None:
             tracks.setdefault((item.runner_id, item.side), []).append(item)
-    envelopes: dict[tuple[int, str], tuple[np.ndarray, int]] = {}
+    envelopes: dict[tuple[int, str], tuple[np.ndarray, int, str]] = {}
     raw_slopes: dict[int, list[float]] = {}
     max_slope = float(np.tan(np.radians(cfg.ground_line_max_abs_angle_deg)))
     for key, track in tracks.items():
         envelope, candidate_count = temporal_stance_anchors(track, cfg, fps=fps)
+        source = "temporal_stance"
         if not len(envelope):
             envelope, candidate_count = spatial_ground_envelope(track, cfg)
-        envelopes[key] = (envelope, candidate_count)
+            source = "spatial_envelope"
+        envelopes[key] = (envelope, candidate_count, source)
         if len(envelope) >= 2 and np.ptp(envelope[:, 0]) > EPS:
             slope = float(theilslopes(envelope[:, 1], envelope[:, 0]).slope)
             raw_slopes.setdefault(key[0], []).append(float(np.clip(slope, -max_slope, max_slope)))
@@ -687,7 +698,7 @@ def fit_per_shoe_ground_lines(
     }
 
     output: dict[tuple[int, str], GroundLine] = {}
-    for key, (envelope, candidate_count) in envelopes.items():
+    for key, (envelope, candidate_count, source) in envelopes.items():
         if not len(envelope):
             output[key] = GroundLine(0.0, 0.0, 0.0, 0, 0, "not_available")
             continue
@@ -706,6 +717,8 @@ def fit_per_shoe_ground_lines(
             len(envelope),
             "robust_per_shoe_line" if len(envelope) >= 2 else "horizontal_fallback",
             anchors=anchor_tuples,
+            fit_source=source,
+            interpolate=cfg.interpolate_ground_anchors,
         )
     return output
 
@@ -939,17 +952,51 @@ def stabilize_contacts(
     tracks: dict[tuple[int, str], list[ShoeFrame]] = {}
     for item in frames:
         tracks.setdefault((item.runner_id, item.side), []).append(item)
+    direct = {
+        key: {x.frame_idx for x in track if x.contact is True} for key, track in tracks.items()
+    }
+    for (runner_id, side), track in tracks.items():
+        ordered = sorted(track, key=lambda x: x.frame_idx)
+        opposite = direct.get((runner_id, "right" if side == "left" else "left"), set())
+        contact_indices = [i for i, item in enumerate(ordered) if item.contact is True]
+        for first, second in zip(contact_indices, contact_indices[1:], strict=False):
+            frame_gap = ordered[second].frame_idx - ordered[first].frame_idx - 1
+            if cfg.gap_policy == "none" or frame_gap > max_gap or frame_gap <= 0:
+                continue
+            gap = ordered[first + 1 : second]
+            if cfg.gap_policy == "unknown_only" and (
+                len(gap) != frame_gap
+                or any(
+                    x.contact is not None or x.mask_observed or x.frame_idx in opposite for x in gap
+                )
+            ):
+                continue
+            for item in gap:
+                item.contact = True
+                item.contact_source = "short_gap_bridge"
+
+    if cfg.gap_policy == "historical":
+        merge_same_foot_fragments(tracks, cfg, fps)
+
     for track in tracks.values():
         ordered = sorted(track, key=lambda x: x.frame_idx)
-        contact_indices = [index for index, item in enumerate(ordered) if item.contact is True]
-        for first, second in zip(contact_indices[:-1], contact_indices[1:], strict=False):
-            frame_gap = ordered[second].frame_idx - ordered[first].frame_idx - 1
-            if frame_gap <= max_gap:
-                for item in ordered[first + 1 : second]:
-                    item.contact = True
-                    if item.contact_source != "direct":
-                        item.contact_source = "short_gap_bridge"
+        groups = contiguous_contact_groups(
+            ordered, max_gap if cfg.gap_policy == "historical" else 0
+        )
+        for group in groups:
+            if len(group) < min_contact:
+                for item in group:
+                    item.contact = False if item.mask_observed else None
+                    item.contact_source = (
+                        "observed_non_contact" if item.mask_observed else "unknown"
+                    )
 
+
+def merge_same_foot_fragments(
+    tracks: dict[tuple[int, str], list[ShoeFrame]],
+    cfg: dromia_config.GaitAnalysisConfig,
+    fps: float,
+) -> None:
     # A foot cannot complete another full gait cycle before two alternating
     # steps have elapsed. Join same-foot fragments inside that interval only
     # when the opposite foot has no contact between them. This repairs longer
@@ -979,17 +1026,6 @@ def stabilize_contacts(
             if item.contact_source != "direct":
                 item.contact_source = "same_foot_bridge"
 
-    for track in tracks.values():
-        ordered = sorted(track, key=lambda x: x.frame_idx)
-        groups = contiguous_contact_groups(ordered, max_gap)
-        for group in groups:
-            if len(group) < min_contact:
-                for item in group:
-                    item.contact = False if item.mask_observed else None
-                    item.contact_source = (
-                        "observed_non_contact" if item.mask_observed else "unknown"
-                    )
-
 
 def refine_contacts_from_shoe_kinematics(
     frames: list[ShoeFrame],
@@ -997,7 +1033,7 @@ def refine_contacts_from_shoe_kinematics(
     *,
     fps: float = 30.0,
 ) -> None:
-    """Refine every stance boundary from the same temporal shoe-motion rules.
+    """Optionally backdate onset and trim takeoff independently.
 
     The floor test supplies a conservative contact core. A local maximum of the
     shoe's bottom-most point immediately before that core marks initial impact;
@@ -1007,6 +1043,8 @@ def refine_contacts_from_shoe_kinematics(
     runner height and are applied identically to every runner and every shoe.
     """
 
+    if cfg.landing_policy == "direct" and not cfg.trim_takeoff:
+        return
     tracks: dict[tuple[int, str], list[ShoeFrame]] = {}
     for item in frames:
         tracks.setdefault((item.runner_id, item.side), []).append(item)
@@ -1030,55 +1068,58 @@ def refine_contacts_from_shoe_kinematics(
         takeoff_lift = cfg.contact_refine_takeoff_lift_bbox_fraction * median_height
 
         for core_start, core_end in intervals:
-            core_start_frame = ordered[core_start].frame_idx
-            landing_observations = [
-                (index, item)
-                for index, item in enumerate(ordered)
-                if core_start_frame - search_frames <= item.frame_idx <= core_start_frame
-                and item.max_y is not None
-            ]
-            onset_frame = core_start_frame
-            if len(landing_observations) >= persistence_frames + 1:
-                onset_frame = next(
-                    (
-                        item.frame_idx
-                        for _, item in landing_observations
-                        if item.clearance_px is not None
-                        and item.bbox_height is not None
-                        and item.clearance_px
-                        <= cfg.contact_refine_landing_clearance_bbox_fraction * item.bbox_height
-                    ),
-                    core_start_frame,
-                )
-            if len(landing_observations) >= 3:
-                bottom_y = np.asarray(
-                    [float(item.max_y) for _, item in landing_observations],
-                    dtype=np.float64,
-                )
-                peaks, _ = find_peaks(
-                    bottom_y,
-                    prominence=turning_prominence,
-                    distance=2,
-                )
-                qualifying_peaks = [
-                    int(peak)
-                    for peak in peaks
-                    if landing_observations[int(peak)][1].frame_idx < core_start_frame
-                    and landing_observations[int(peak)][1].frame_idx
-                    - landing_observations[int(peak) - 1][1].frame_idx
-                    == 1
-                    and landing_observations[int(peak) + 1][1].frame_idx
-                    - landing_observations[int(peak)][1].frame_idx
-                    == 1
+            if cfg.landing_policy == "refined":
+                core_start_frame = ordered[core_start].frame_idx
+                landing_observations = [
+                    (index, item)
+                    for index, item in enumerate(ordered)
+                    if core_start_frame - search_frames <= item.frame_idx <= core_start_frame
+                    and item.max_y is not None
                 ]
-                if qualifying_peaks:
-                    peak_index = qualifying_peaks[-1]
-                    onset_frame = landing_observations[peak_index][1].frame_idx + 1
-            for item in ordered:
-                if onset_frame <= item.frame_idx < core_start_frame:
-                    item.contact = True
-                    item.contact_source = "kinematic_refinement"
+                onset_frame = core_start_frame
+                if len(landing_observations) >= persistence_frames + 1:
+                    onset_frame = next(
+                        (
+                            item.frame_idx
+                            for _, item in landing_observations
+                            if item.clearance_px is not None
+                            and item.bbox_height is not None
+                            and item.clearance_px
+                            <= cfg.contact_refine_landing_clearance_bbox_fraction * item.bbox_height
+                        ),
+                        core_start_frame,
+                    )
+                if len(landing_observations) >= 3:
+                    bottom_y = np.asarray(
+                        [float(item.max_y) for _, item in landing_observations],
+                        dtype=np.float64,
+                    )
+                    peaks, _ = find_peaks(
+                        bottom_y,
+                        prominence=turning_prominence,
+                        distance=2,
+                    )
+                    qualifying_peaks = [
+                        int(peak)
+                        for peak in peaks
+                        if landing_observations[int(peak)][1].frame_idx < core_start_frame
+                        and landing_observations[int(peak)][1].frame_idx
+                        - landing_observations[int(peak) - 1][1].frame_idx
+                        == 1
+                        and landing_observations[int(peak) + 1][1].frame_idx
+                        - landing_observations[int(peak)][1].frame_idx
+                        == 1
+                    ]
+                    if qualifying_peaks:
+                        peak_index = qualifying_peaks[-1]
+                        onset_frame = landing_observations[peak_index][1].frame_idx + 1
+                for item in ordered:
+                    if onset_frame <= item.frame_idx < core_start_frame:
+                        item.contact = True
+                        item.contact_source = "kinematic_refinement"
 
+            if not cfg.trim_takeoff:
+                continue
             stance = ordered[core_start : core_end + 1]
             bottom_y = np.asarray(
                 [np.nan if item.max_y is None else float(item.max_y) for item in stance],
@@ -1158,30 +1199,42 @@ def build_contact_events(
         observations = [lookup.get((int(frame), runner_id, side)) for frame in frames]
         states = [None if item is None else item.contact for item in observations]
         contacts = [state is True for state in states]
-        intervals = boolean_intervals(contacts)
+        # A dropped source frame is an unknown boundary even if both sampled masks touch.
+        intervals = []
+        for start, end in boolean_intervals(contacts):
+            for split in np.flatnonzero(np.diff(frames[start : end + 1]) != 1) + start:
+                intervals.append((start, int(split)))
+                start = int(split) + 1
+            intervals.append((start, end))
         for event_idx, (start, end) in enumerate(intervals):
             landing = observations[start]
             assert landing is not None
             landing_observed = (
                 start > 0
+                and int(frames[start]) == int(frames[start - 1]) + 1
                 and observations[start - 1] is not None
                 and observations[start - 1].mask_observed is True
                 and states[start - 1] is False
             )
             takeoff_observed = (
                 end < len(frames) - 1
+                and int(frames[end + 1]) == int(frames[end]) + 1
                 and observations[end + 1] is not None
                 and observations[end + 1].mask_observed is True
                 and states[end + 1] is False
             )
-            strike, position = (
-                classify_strike(landing, direction)
-                if landing_observed and (landing.mask_observed or len(landing.curve) >= 2)
-                else ("not_observed", None)
+            position, fraction, region = (
+                strike_region(landing, direction, cfg)
+                if landing_observed
+                else (None, 0.0, "not_observed")
             )
+            strike = strike_label(position) if position is not None else "not_observed"
             next_start = intervals[event_idx + 1][0] if event_idx + 1 < len(intervals) else None
-            flight_is_observed = next_start is not None and all(
-                state is False for state in states[end + 1 : next_start]
+            flight_is_observed = (
+                next_start is not None
+                and next_start > end + 1
+                and frames[next_start] - frames[end] == next_start - end
+                and all(state is False for state in states[end + 1 : next_start])
             )
             same_foot_flight_frames = (
                 max(next_start - end - 1, 0)
@@ -1229,6 +1282,9 @@ def build_contact_events(
                         np.clip(0.6 * landing.score + 0.4 * landing.contact_fraction, 0, 1)
                     ),
                     strike_contact_fraction=float(landing.contact_fraction),
+                    strike_region_source=region,
+                    strike_region_sample_count=round(fraction * len(landing.curve)),
+                    strike_region_fraction=fraction,
                     strike_shoe_score=float(landing.score),
                     strike_direction_source=direction_source,
                     inferred_contact_frames=inferred_count,
@@ -1274,6 +1330,8 @@ def frame_metrics(
         tibia = knee - ankle if finite(ankle, knee) else None
         # Keep missing segmentation distinct from a confidently airborne foot.
         row[f"{side}_contact"] = None if shoe is None else shoe.contact
+        row[f"{side}_observed_contact"] = None if shoe is None else shoe.observed_contact
+        row[f"{side}_ground_x"] = None if shoe is None else shoe.ground_x
         row[f"{side}_mask_observed"] = bool(shoe is not None and shoe.mask_observed)
         row[f"{side}_contact_source"] = "unknown" if shoe is None else shoe.contact_source
         row[f"{side}_shoe_score"] = None if shoe is None else shoe.score
@@ -1485,15 +1543,26 @@ def analyze_run_pose(
 def lower_curve(mask: np.ndarray | None, max_points: int = 80) -> np.ndarray:
     if mask is None:
         return np.empty((0, 2), np.float32)
-    binary = (np.asarray(mask) > 0).astype(np.uint8)
-    count, labels, stats, _ = cv2.connectedComponentsWithStats(binary, 8)
-    if count > 1:
-        component = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
-        binary = (labels == component).astype(np.uint8)
-    ys, xs = np.where(binary > 0)
-    if not len(xs):
+    raw = np.asarray(mask)
+    binary = raw if raw.dtype == np.uint8 else (raw > 0).astype(np.uint8)
+    if not binary.size:
         return np.empty((0, 2), np.float32)
-    curve = np.asarray([(x, np.max(ys[xs == x])) for x in np.unique(xs)], np.float32)
+    x0, y0, width, height = cv2.boundingRect(binary)
+    if not width or not height:
+        return np.empty((0, 2), np.float32)
+    roi = binary[y0 : y0 + height, x0 : x0 + width]
+    _, labels, stats, _ = cv2.connectedComponentsWithStats(roi, 8)
+    areas = stats[1:, cv2.CC_STAT_AREA]
+    # OpenCV can number equally sized components differently after cropping.
+    if np.count_nonzero(areas == areas.max()) > 1:
+        _, labels, stats, _ = cv2.connectedComponentsWithStats(binary, 8)
+        x0 = y0 = 0
+    component = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+    ys, xs = np.nonzero(labels == component)
+    bottom = np.full(labels.shape[1], -1, dtype=np.int32)
+    np.maximum.at(bottom, xs, ys)
+    columns = np.flatnonzero(bottom >= 0)
+    curve = np.column_stack((columns + x0, bottom[columns] + y0)).astype(np.float32)
     return (
         curve[np.linspace(0, len(curve) - 1, max_points).astype(int)]
         if len(curve) > max_points
@@ -1501,23 +1570,32 @@ def lower_curve(mask: np.ndarray | None, max_points: int = 80) -> np.ndarray:
     )
 
 
-def classify_strike(item: ShoeFrame, direction: str) -> tuple[str, float | None]:
-    if item.contact_position is not None:
-        position = item.contact_position
-        return strike_label(position), position
+def strike_region(
+    item: ShoeFrame, direction: str, cfg: dromia_config.GaitAnalysisConfig
+) -> tuple[float | None, float, str]:
+    """Select the classification region independently from time-of-contact evidence."""
+    if cfg.strike_region == "adaptive" and item.contact_position is not None:
+        return item.contact_position, item.contact_fraction, item.region_source
     curve = np.asarray(item.curve, np.float32)
-    if len(curve) < 2 or item.ground_y is None:
-        return "not_observed", None
-    tolerance = max((item.clearance_px or 0.0) + 1.5, 1.5)
-    contact = curve[curve[:, 1] >= item.ground_y - tolerance]
-    if not len(contact):
-        return "not_observed", None
-    xmin, xmax = float(curve[:, 0].min()), float(curve[:, 0].max())
-    x = float(contact[:, 0].mean())
-    position = (x - xmin) / max(xmax - xmin, 1.0)
-    if direction == "left":
-        position = 1.0 - position
-    return strike_label(position), position
+    if len(curve) < 2:
+        return None, 0.0, "not_observed"
+    if cfg.strike_region == "bottom_band":
+        bottom, width, source = float(curve[:, 1].max()), cfg.strike_band_px, "bottom_band"
+    elif item.ground_y is not None:
+        bottom = item.ground_y
+        width = cfg.strike_band_px + max(item.clearance_px or 0.0, 0.0)
+        source = "fallback"
+    else:
+        return None, 0.0, "not_observed"
+    position, fraction = contact_region(curve, bottom, width, direction)
+    return position, fraction, source if position is not None else "not_observed"
+
+
+def classify_strike(
+    item: ShoeFrame, direction: str, cfg: dromia_config.GaitAnalysisConfig | None = None
+) -> tuple[str, float | None]:
+    position, _, _ = strike_region(item, direction, cfg or dromia_config.GaitAnalysisConfig())
+    return (strike_label(position), position) if position is not None else ("not_observed", None)
 
 
 def contact_region(
@@ -1601,10 +1679,8 @@ def runner_ground_y_by_side(runner_id: int, frames: list[ShoeFrame]) -> dict[str
     }
 
 
-def runner_ground_lines(
-    runner_id: int, frames: list[ShoeFrame]
-) -> dict[str, dict[str, float | int | str | None]]:
-    output: dict[str, dict[str, float | int | str | None]] = {}
+def runner_ground_lines(runner_id: int, frames: list[ShoeFrame]) -> dict[str, dict[str, Any]]:
+    output: dict[str, dict[str, Any]] = {}
     for side in SIDES:
         fitted = next(
             (
@@ -1619,7 +1695,11 @@ def runner_ground_lines(
         )
         if fitted is None:
             continue
+        fit = fitted.ground_fit
         output[side] = {
+            "anchors": fit.anchors if fit else (),
+            "interpolate": bool(fit and fit.interpolate),
+            "fit_source": fit.fit_source if fit else "unknown",
             "slope": fitted.ground_line_slope,
             "angle_deg": float(np.degrees(np.arctan(fitted.ground_line_slope))),
             "intercept": fitted.ground_line_intercept,
@@ -1978,13 +2058,17 @@ def spatial_distance_metrics(
         add_spatial_public_fields(result, events)
         return result
     contacts = sorted(
-        [item for item in events if item.get("landing_contact_point_m") is not None],
+        (item for item in events if item.get("landing_frame") is not None),
         key=lambda item: int(item["landing_frame"]),
     )
     steps = []
     strides = []
     for first, second in zip(contacts, contacts[1:], strict=False):
-        if first["side"] == second["side"]:
+        if (
+            first["side"] == second["side"]
+            or first.get("landing_contact_point_m") is None
+            or second.get("landing_contact_point_m") is None
+        ):
             continue
         steps.append(distance_record(first, second, calibration=calibration))
     for side in SIDES:
@@ -1992,6 +2076,8 @@ def spatial_distance_metrics(
         strides.extend(
             distance_record(first, second, calibration=calibration)
             for first, second in zip(same_side, same_side[1:], strict=False)
+            if first.get("landing_contact_point_m") is not None
+            and second.get("landing_contact_point_m") is not None
         )
     result = {
         "available": True,
@@ -2111,8 +2197,8 @@ def distance_record(
     axis = 0
     if calibration is not None and calibration.travel_axis == "world_y":
         axis = 1
-    elif abs(b[1] - a[1]) > abs(b[0] - a[0]):
-        axis = 1
+    elif calibration is None:
+        axis = int(abs(b[1] - a[1]) > abs(b[0] - a[0]))
     return {
         "start_frame": int(first["landing_frame"]),
         "end_frame": int(second["landing_frame"]),
@@ -2120,6 +2206,8 @@ def distance_record(
         "end_side": second["side"],
         "distance_m": float(np.linalg.norm(b - a)),
         "longitudinal_distance_m": float(abs(b[axis] - a[axis])),
+        "signed_displacement_m": float(b[axis] - a[axis]),
+        "lateral_dominant": bool(abs(b[1 - axis] - a[1 - axis]) > abs(b[axis] - a[axis])),
     }
 
 
@@ -2280,10 +2368,13 @@ def finite(*points: np.ndarray) -> bool:
 def vector_angle_deg(a: np.ndarray | None, b: np.ndarray | None) -> float | None:
     if a is None or b is None or not finite(a, b):
         return None
-    denom = float(np.linalg.norm(a) * np.linalg.norm(b))
-    if denom < EPS:
+    if np.linalg.norm(a) < EPS or np.linalg.norm(b) < EPS:
         return None
-    return float(np.degrees(np.arccos(np.clip(float(np.dot(a, b)) / denom, -1, 1))))
+    if a.size == 2 and b.size == 2:
+        cross = float(a[0] * b[1] - a[1] * b[0])
+    else:
+        cross = float(np.linalg.norm(np.cross(a, b)))
+    return float(np.degrees(np.arctan2(abs(cross), float(np.dot(a, b)))))
 
 
 def axis_angle_deg(a: np.ndarray | None, b: np.ndarray | None) -> float | None:
@@ -2294,12 +2385,7 @@ def axis_angle_deg(a: np.ndarray | None, b: np.ndarray | None) -> float | None:
 def joint_angle_deg(a: np.ndarray, b: np.ndarray, c: np.ndarray) -> float | None:
     if not finite(a, b, c):
         return None
-    u = a - b
-    v = c - b
-    denom = float(np.linalg.norm(u) * np.linalg.norm(v))
-    if denom < EPS:
-        return None
-    return float(np.degrees(np.arccos(np.clip(float(np.dot(u, v)) / denom, -1, 1))))
+    return vector_angle_deg(a - b, c - b)
 
 
 def torso_lean_deg(torso: np.ndarray | None, direction: str) -> float | None:
@@ -2318,25 +2404,39 @@ def posture(lean: float | None, tolerance: float) -> str:
 def load_assignments_from_cache(
     run: Path, frames: np.ndarray, ids: np.ndarray
 ) -> list[dromia_dto.ShoeAssignment]:
+    """Load requested assignments, retaining explicit unknowns and omitting absent rows."""
     rows = json.loads((run / "shoes" / "shoe_assignments.json").read_text())
     row_map = {(x["frame_idx"], x["runner_id"], x["side"]): x for x in rows}
-    output = []
     manifest = dromia_dto.RunManifest.model_validate_json((run / "manifest.json").read_text())
-    for path in sam31_cache.frame_paths(run / manifest.sam_cache_dir):
-        sam = sam31_cache.load_frame(path)
-        shoes = {x.obj_id: x.mask for x in sam.shoes}
-        for rid in ids:
-            for side in SIDES:
-                row = row_map.get((sam.frame_idx, int(rid), side))
-                shoe_id = None if row is None else row["shoe_obj_id"]
-                output.append(
-                    dromia_dto.ShoeAssignment(
-                        frame_idx=sam.frame_idx,
-                        runner_id=int(rid),
-                        side=side,
-                        shoe_obj_id=shoe_id,
-                        score=0.0 if row is None else row["score"],
-                        mask=shoes.get(shoe_id),
-                    )
+    paths = {
+        sam31_cache.frame_index(path): path
+        for path in sam31_cache.frame_paths(run / manifest.sam_cache_dir)
+    }
+    output = []
+    for frame in frames:
+        requested = [
+            row_map[(int(frame), int(rid), side)]
+            for rid in ids
+            for side in SIDES
+            if (int(frame), int(rid), side) in row_map
+        ]
+        if not requested:
+            continue
+        path = paths.get(int(frame))
+        shoes = {}
+        if path is not None and any(row["shoe_obj_id"] is not None for row in requested):
+            sam = sam31_cache.load_frame(path)
+            shoes = {x.obj_id: x.mask for x in sam.shoes}
+        for row in requested:
+            shoe_id = row["shoe_obj_id"]
+            output.append(
+                dromia_dto.ShoeAssignment(
+                    frame_idx=int(frame),
+                    runner_id=int(row["runner_id"]),
+                    side=row["side"],
+                    shoe_obj_id=shoe_id,
+                    score=row["score"],
+                    mask=shoes.get(shoe_id),
                 )
+            )
     return output

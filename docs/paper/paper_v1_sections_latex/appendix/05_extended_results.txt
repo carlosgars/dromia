@@ -1,0 +1,147 @@
+\section{Extended evaluation tables}
+\label{app:extended-results}
+
+Table~\ref{tab:runner-footstrike-results} groups the predominant foot strike result for each physical runner. The first two rows contain runners with one decisive predicted pattern, while the last two rows contain results that remain indeterminate because of a tie or too few classified contacts.
+
+\begin{table}[t]
+\centering
+\caption{Predominant foot strike outcomes for the 14 runners.}
+\label{tab:runner-footstrike-results}
+\small
+\renewcommand{\arraystretch}{1.15}
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lr@{}}
+\toprule
+\textbf{Outcome} & \textbf{Runners} \\
+\midrule
+Correct decisive classification & 10 \\
+Incorrect decisive classification & 1 \\
+Indeterminate tied mode & 2 \\
+Insufficient classified contacts & 1 \\
+\midrule
+Total & 14 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:paired-view-values} gives the values used for the comparison between sagittal views. For each runner and measurement, the two middle columns show the mean from each view and the number of observations in parentheses. The final column gives the absolute difference between those means. Times are in milliseconds, angles in degrees, and step lengths in centimetres.
+
+\begin{table*}[t]
+\centering
+\caption{Measurement means from the two sagittal views.}
+\label{tab:paired-view-values}
+\small
+\renewcommand{\arraystretch}{1.12}
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}llrrr@{}}
+\toprule
+\textbf{Runner} &
+\textbf{Measurement} &
+\shortstack{\textbf{View from left}\\\textbf{mean ($N$)}} &
+\shortstack{\textbf{View from right}\\\textbf{mean ($N$)}} &
+\shortstack{\textbf{Absolute}\\\textbf{difference}} \\
+\midrule
+A & Contact time & 189.58 (2) & 189.58 (2) & 0.00 \\
+  & Flexion time & 89.58 (2) & 95.83 (2) & 6.25 \\
+  & Propulsion time & 100.00 (2) & 93.75 (2) & 6.25 \\
+  & Knee angle at contact & 167.09 (2) & 161.76 (2) & 5.33 \\
+  & Tibial angle at contact & 74.51 (2) & 77.79 (2) & 3.28 \\
+  & Foot--tibia angle at contact & 104.40 (2) & 101.91 (2) & 2.49 \\
+  & Step length & 195.62 (1) & -- (0) & -- \\
+\addlinespace[0.3em]
+B & Contact time & 197.92 (2) & 195.83 (2) & 2.08 \\
+  & Flexion time & 100.00 (2) & 108.33 (2) & 8.33 \\
+  & Propulsion time & 97.92 (2) & 87.50 (2) & 10.42 \\
+  & Knee angle at contact & 163.93 (2) & 168.69 (2) & 4.76 \\
+  & Tibial angle at contact & 75.10 (2) & 74.64 (2) & 0.46 \\
+  & Foot--tibia angle at contact & -- (0) & 104.24 (1) & -- \\
+  & Step length & 183.23 (1) & -- (0) & -- \\
+\addlinespace[0.3em]
+C & Contact time & 209.72 (3) & 212.50 (2) & 2.78 \\
+  & Flexion time & 100.00 (2) & 106.25 (2) & 6.25 \\
+  & Propulsion time & 108.33 (2) & 106.25 (2) & 2.08 \\
+  & Knee angle at contact & 164.01 (3) & 159.43 (2) & 4.59 \\
+  & Tibial angle at contact & 73.49 (3) & 72.68 (2) & 0.81 \\
+  & Foot--tibia angle at contact & 85.97 (2) & 88.04 (2) & 2.07 \\
+  & Step length & -- (0) & 188.73 (1) & -- \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+Table~\ref{tab:expert-temporal-results} compares the expert time for each anatomical side with the corresponding mean from DromIA. The number in parentheses is the number of automatic observations used for each mean. The expert and automatic observations are summaries of the same side but are not matched as individual events.
+
+\begin{table*}[t]
+\centering
+\caption{Expert and DromIA temporal measurements for each anatomical side.}
+\label{tab:expert-temporal-results}
+\small
+\renewcommand{\arraystretch}{1.15}
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\textwidth}{@{}ll*{6}{>{\centering\arraybackslash}X}@{}}
+\toprule
+\textbf{Runner} & \textbf{Side} &
+\shortstack{\textbf{Expert}\\\textbf{contact}} &
+\shortstack{\textbf{DromIA}\\\textbf{contact}} &
+\shortstack{\textbf{Expert}\\\textbf{flexion}} &
+\shortstack{\textbf{DromIA}\\\textbf{flexion}} &
+\shortstack{\textbf{Expert}\\\textbf{propulsion}} &
+\shortstack{\textbf{DromIA}\\\textbf{propulsion}} \\
+\midrule
+A & Right & 165.00 & 187.50 (2) & 70.00 & 83.33 (2) & 95.00 & 104.17 (2) \\
+A & Left  & 170.00 & 189.58 (2) & 79.00 & 89.58 (2) & 91.00 & 100.00 (2) \\
+C & Right & 187.00 & 202.08 (2) & 83.00 & 95.83 (2) & 104.00 & 106.25 (2) \\
+C & Left  & 178.00 & 209.72 (3) & 83.00 & 100.00 (2) & 95.00 & 108.33 (2) \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+Table~\ref{tab:expert-side-results} places the expert and DromIA foot strike results side by side for each anatomical side. It also presents the expert description of tibial inclination beside the DromIA angle measured from the image horizontal. The last two columns compare step length along the calibrated running direction, in centimetres, when an automatic value is available.
+
+\begin{table*}[t]
+\centering
+\caption{Expert and DromIA foot strike, tibial, and step length measurements.}
+\label{tab:expert-side-results}
+\small
+\renewcommand{\arraystretch}{1.15}
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\textwidth}{@{}ll*{6}{>{\centering\arraybackslash}X}@{}}
+\toprule
+\textbf{Runner} & \textbf{Side} &
+\shortstack{\textbf{Expert}\\\textbf{foot strike}} &
+\shortstack{\textbf{DromIA}\\\textbf{foot strike}} &
+\shortstack{\textbf{Expert}\\\textbf{tibial description}} &
+\shortstack{\textbf{DromIA}\\\textbf{tibial angle}} &
+\shortstack{\textbf{Expert}\\\textbf{step length}} &
+\shortstack{\textbf{DromIA}\\\textbf{step length}} \\
+\midrule
+A & Right & MFS & RFS & vertical & 76.02 & 195.00 & -- \\
+A & Left  & MFS & MFS & vertical & 74.51 & 192.00 & 195.62 \\
+C & Right & RFS & RFS & flexed & 73.90 & 198.00 & 179.67 \\
+C & Left  & RFS & RFS & flexed & 73.49 & 193.00 & -- \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+Table~\ref{tab:expert-cycle-results} compares the runner level measurements. Global flight and two step duration are in milliseconds, and cadence is in steps/min. The DromIA two step duration is the median of the complete cycles, and cadence is calculated from this duration. The expert entries for global flight for Runner C conflict, and DromIA does not produce a value for this runner.
+
+\begin{table*}[t]
+\centering
+\caption{Expert and DromIA global flight, cycle duration, and cadence measurements.}
+\label{tab:expert-cycle-results}
+\small
+\renewcommand{\arraystretch}{1.15}
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+\textbf{Runner} &
+\multicolumn{2}{c}{\textbf{Global flight}} &
+\multicolumn{2}{c}{\textbf{Two step duration}} &
+\multicolumn{2}{c}{\textbf{Cadence}} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(l){6-7}
+& \textbf{Expert} & \textbf{DromIA} & \textbf{Expert} & \shortstack{\textbf{DromIA}\\\textbf{median}} & \textbf{Expert} & \textbf{DromIA} \\
+\midrule
+A & 158.00    & 137.50 & 653.00 & 656.25 & 183.77 & 182.86 \\
+C & 133, 137  & --     & 635.00 & 637.50 & 188.98 & 188.24 \\
+\bottomrule
+\end{tabular}
+\end{table*}

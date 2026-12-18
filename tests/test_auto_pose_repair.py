@@ -449,3 +449,26 @@ def test_visible_tracker_on_wrong_body_part_is_rejected_by_boundaries() -> None:
     assert (
         np.max(np.linalg.norm(result.keypoints_xy[12:18, 0, 16] - native[12:18, 0, 16], axis=1)) < 2
     )
+
+
+def test_final_step_bound_preserves_finite_points_next_to_nan() -> None:
+    pose, boxes = fixture_pose(frames=8)
+    pose[3, 0, 13] = (np.nan, np.nan)
+    pose[4, 0, 13] += (180.0, 0.0)
+    from dromia.pipeline.auto_pose_repair import unchanged_repair_result
+
+    result = unchanged_repair_result(pose)
+    bounded = enforce_final_step_bound(result, boxes, AutoPoseRepairConfig())
+    assert np.all(np.isnan(bounded.keypoints_xy[3, 0, 13]))
+    assert np.isfinite(bounded.keypoints_xy[4:, 0, 13]).all()
+    assert bounded.flagged[4, 0, 13]
+    assert np.max(np.linalg.norm(np.diff(bounded.keypoints_xy[4:, 0, 13], axis=0), axis=1)) <= 32.0
+
+
+def test_final_step_missing_height_never_erases_finite_pose() -> None:
+    from dromia.pipeline.auto_pose_repair import unchanged_repair_result
+
+    pose, boxes = fixture_pose(frames=8)
+    boxes[3, 0] = np.nan
+    bounded = enforce_final_step_bound(unchanged_repair_result(pose), boxes, AutoPoseRepairConfig())
+    np.testing.assert_array_equal(bounded.keypoints_xy, pose)

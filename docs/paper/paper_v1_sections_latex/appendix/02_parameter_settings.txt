@@ -1,0 +1,64 @@
+\section{Evaluated parameter settings}
+\label{app:parameter-settings}
+
+Table~\ref{tab:method-parameters} reports the active settings that can materially affect inclusion, correction, event timing, output quality, or classification; the complete frozen configuration accompanies the replication artefacts. Here, \(h\) is the current runner bounding-box height unless otherwise stated, and \(w\) is image width. Coverage is the fraction of clip frames containing a detection, except for identifiers explicitly retained in remapped evaluation packs. Margins compare the best and second candidates, and outsole support is the fraction of sampled lower-boundary points meeting a clearance rule. Pose quality is defined in Appendix~\ref{app:method-details}. Frame-based values were evaluated at 240 frames/s and pixel values on \(1920\times1080\)-pixel source frames, so their physical meaning changes at other rates or resolutions.
+
+F11, which includes the shoe settings below, was selected using the pose development dataset defined in Section~\ref{sec:pose-development-dataset}; this does not independently validate each threshold. Other pose and repair values were manually specified and fixed rather than learned, and the paper does not report a parameter-sensitivity analysis. No value was adopted directly from the cited literature. Gait values were set during development and then held fixed; strict contact clearance was adjusted after inspection of one runner, and independence from the gait annotation dataset defined in Section~\ref{sec:gait-annotation-dataset} cannot be established. These findings are therefore interpreted as development results within the proof of concept evaluation. The foot strike boundaries are operational approximate thirds rather than fitted class boundaries, and they also delimit the extremity contact rule.
+
+\begin{table*}[t]
+\centering
+\caption{Active numerical decision parameters used in the evaluated DromIA configuration.}
+\label{tab:method-parameters}
+\small
+\renewcommand{\arraystretch}{1.10}
+\setlength{\tabcolsep}{5pt}
+\begin{tabularx}{\textwidth}{@{}p{0.17\textwidth}Xp{0.30\textwidth}@{}}
+\toprule
+\textbf{Stage} & \textbf{Decision parameter} & \textbf{Evaluated value} \\
+\midrule
+Segmentation and tracking
+& SAM score; bounding-box IoU for association; tolerated missed detections & \(0.40\); \(0.30\); \(10\) frames \\
+& Runner retention: detections; coverage of all clip frames; absolute first-to-last centre displacement; mean score & \(\geq5\) frames; \(\geq0.45\); \(\geq0.01w\); \(\geq0.55\) \\
+\addlinespace[0.3em]
+Left--right limb correction
+& Temporal scales for position, knee angle, and signed-bend change; corresponding weights & \(0.035\) after normalization by \(h\), \(22^{\circ}\), \(0.28\); \(1.0\), \(0.8\), \(0.7\) \\
+& Reliable-bend threshold; bend-direction scale and weight & \(|b|>0.15\); \(0.22\); \(1.0\) \\
+& Original-label probability and weight; initial swap and transition probabilities & \(0.72\); \(0.35\); \(0.01\); \(0.01\) \\
+& Minimum marginal probability of the Viterbi-selected swap state & \(0.50\) \\
+\addlinespace[0.3em]
+Shoe evidence
+& Shoe-track assignment: runner support and overlap margin; side support and ankle-distance margin & \(3\) frames, \(0.02\); \(3\) frames, \(0.01h\) \\
+& Ankle refinement: compatibility strength \(\lambda\), spatial scale \(\beta h\), and relocation ratios \(\gamma_Q,\gamma_S\) & \(0.65\); \(0.04h\); \(5.0\), \(1.25\) \\
+\addlinespace[0.3em]
+Bounded temporal repair
+& Interval triggers: box expansion; severe low-quality inter-frame displacement; simultaneous shoulder/hip displacements & \(0.05h\); \(>0.08h\); \(\geq2\) of \(4\) \\
+& Bilateral-collapse trigger: left--right knee or ankle separation and inter-frame displacement of either joint & \(<0.025h\); \(>0.08h\) \\
+& Stable anchor: length, maximum inter-frame displacement, pair separation, minimum quality, and direct-assignment margin & \(3\) frames; \(0.05h\); \(0.08h\); \(0.75\) of runner--keypoint median; \(0.03\) of mean anchor height \\
+& CoTracker acceptance: visibility, endpoint agreement, and agreement with the anchor path & \(0.50\); \(0.05h\); \(0.12h\) \\
+& Maximum unresolved span; maximum final inter-frame knee/ankle displacement & \(24\) frames; \(0.08h\) \\
+\addlinespace[0.3em]
+Per-shoe ground-line estimation
+& Temporal stance anchors: preferred frame-edge margin, smoothing, peak prominence, peak window, and lower-boundary quantile & \(0.05w\); \(0.04\) s; \(0.04\) of median \(h\); \(0.05\) s; 94th percentile \\
+& Minimum anchor separation; maximum observation gap & \(111\) frames (approximately \(0.462\) s) at \(C_{\max}=260\) steps/min; \(0.10\) s \\
+& Spatial fallback and fitted slope: bins, candidates per bin, and maximum absolute angle & \(12\); \(8\); \(2^{\circ}\) \\
+\addlinespace[0.3em]
+Ground-contact detection
+& Strict clearance and minimum outsole-boundary support & \(\max(0.002h,0.5\text{ px})\); \(0.04\) \\
+& Extremity clearance and support, applied when \(p\leq0.34\) or \(p\geq0.66\) & \(\max(0.01h,3\text{ px})\); \(0.15\) \\
+& Permitted penetration below the ground line & \(\max(0.015h,4\text{ px})\) \\
+& Boundary refinement: search window, persistence, landing clearance, takeoff lift, and turning-point prominence & \(0.075\) s; \(3\) frames; \(0.015h\); \(0.01\) and \(0.004\) of median \(h\) \\
+& Gap bridging and minimum contact duration & \(\leq0.10\) s; also same-foot fragments with onset separation \(<111\) frames when no opposite contact intervenes; \(0.04\) s \\
+& Takeoff-refinement minimum; plausible event-duration range; maximum inferred-contact fraction & \(0.08\) s; \(0.08\)--\(0.50\) s; \(0.85\) \\
+\addlinespace[0.3em]
+Angular measurements
+& Outsole-axis minimum length and maximum fit RMSE & \(12\) px; \(2.5\) px \\
+& Local axis support and stability & \(\pm2\) frames; \(\geq3\) samples; \(\leq10^{\circ}\) from the local circular median \\
+\addlinespace[0.3em]
+Cadence
+& Plausible reporting range, with \(C_{\max}\) also used by temporal ground and contact rules & \(100\)--\(260\) steps/min \\
+\addlinespace[0.3em]
+Foot-strike classification
+& Rearfoot and forefoot boundaries, \(\theta_R,\theta_F\) & \(0.34\); \(0.66\) \\
+\bottomrule
+\end{tabularx}
+\end{table*}

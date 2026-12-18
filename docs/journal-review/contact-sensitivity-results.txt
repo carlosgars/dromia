@@ -1,0 +1,43 @@
+R1 initial contacts, scored / mapped outside groups / unmapped 61 2 25
+Outside mapped events (task, side, frame) [('138', 'right', '571'), ('138', 'right', '726')]
+IC window 25 ms  paired 53  missed 5  extra 8  MAE 12.657 ms
+IC window 50 ms  paired 53  missed 5  extra 8  MAE 12.657 ms
+IC window 100 ms  paired 53  missed 5  extra 8  MAE 12.657 ms
+IC window 250 ms  paired 54  missed 4  extra 7  MAE 14.969 ms
+Strike cells [(('MFS', 'FFS'), 1), (('MFS', 'MFS'), 19), (('MFS', 'RFS'), 10), (('RFS', 'RFS'), 24)]
+Errors (ms)  signed mean / MAE / median abs / max abs / runner-balanced MAE
+IC [ -9.877  14.969  12.5   137.5    13.382]
+KA [-0.154  5.093  4.167 91.667  4.003]
+TO [ 1.698  4.321  4.167 12.5    4.328]
+duration [ 11.574  16.821  16.667 133.333  15.418]
+Matched runners 14 KA endpoint predictions 1
+Duration MAE by runner (anonymous index, contacts, reported ms, direct ms)
+1 6 30.556 31.944
+2 3 12.5 4.167
+3 3 18.056 8.333
+4 1 16.667 4.167
+5 3 15.278 9.722
+6 3 12.5 5.556
+7 2 14.583 8.333
+8 2 6.25 6.25
+9 2 10.417 6.25
+10 2 18.75 8.333
+11 3 11.111 2.778
+12 8 14.063 8.333
+13 7 14.286 20.833
+14 9 20.833 11.111
+
+Fixed R1 matches and takeoff frames. Positive errors mean later or longer.
+reported IC bias, MAE, median absolute, equal-runner MAE (ms) [-9.877 14.969 12.5   13.382]
+reported duration bias, MAE, median absolute, equal-runner MAE (ms) [11.574 16.821 16.667 15.418]
+reported original correct 43 of 54 equal-runner agreement (%) 80.1 cells [(('MFS', 'FFS'), 1), (('MFS', 'MFS'), 19), (('MFS', 'RFS'), 10), (('RFS', 'RFS'), 24)]
+reported band correct 43 of 54 equal-runner agreement (%) 80.1 cells [(('MFS', 'FFS'), 1), (('MFS', 'MFS'), 19), (('MFS', 'RFS'), 10), (('RFS', 'RFS'), 24)]
+direct IC bias, MAE, median absolute, equal-runner MAE (ms) [ 3.858 10.648  6.25   7.769]
+direct duration bias, MAE, median absolute, equal-runner MAE (ms) [-2.16  12.191  8.333  9.722]
+direct original correct 38 of 54 equal-runner agreement (%) 74.6 cells [(('MFS', 'FFS'), 7), (('MFS', 'MFS'), 15), (('MFS', 'RFS'), 8), (('RFS', 'MFS'), 1), (('RFS', 'RFS'), 23)]
+direct band correct 46 of 54 equal-runner agreement (%) 84.0 cells [(('MFS', 'FFS'), 2), (('MFS', 'MFS'), 23), (('MFS', 'RFS'), 5), (('RFS', 'MFS'), 1), (('RFS', 'RFS'), 23)]
+Paired changes from reported to direct
+original labels changed 11 gains/ties/losses 2 45 7 net correct leaving out one runner at a time (min,max) (-7, -2)
+band labels changed 8 gains/ties/losses 5 47 2 net correct leaving out one runner at a time (min,max) (0, 4)
+IC closer/tied/farther 39 7 8 MAE reduction leaving one runner out (ms) [3.056 5.94 ]
+duration closer/tied/farther 40 5 9 MAE reduction leaving one runner out (ms) [3.611 6.294]

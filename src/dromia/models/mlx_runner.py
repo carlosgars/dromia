@@ -95,10 +95,11 @@ def run_video(cfg: MlxSamRunConfig) -> dict[str, object]:
 
     try:
         with wired_limit(model):
-            for frame_index in range(total_frames):
+            while True:
                 ok, frame = capture.read()
                 if not ok:
                     break
+                frame_index = frames_written
                 rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
                 inputs = processor.preprocess_image(rgb_frame)
                 backbone = _get_backbone_features(model, mx.array(inputs["pixel_values"]))
@@ -174,6 +175,8 @@ def run_video(cfg: MlxSamRunConfig) -> dict[str, object]:
         if writer is not None:
             writer.release()
 
+    if not frames_written:
+        raise RuntimeError("SAM could not decode a single source frame")
     write_manifest(
         cfg,
         fps=fps,

@@ -1,0 +1,215 @@
+\section{Results}
+\label{sec:results}
+
+This section reports the results of the proof of concept evaluation. It shows how the different processing stages affect pose estimation and gait analysis and reports the comparisons between sagittal views and with expert measurements.
+
+\subsection{RQ1: Comparison of pose processing stages}
+\label{sec:results_pose_components}
+
+\subsubsection{Pose estimator, left--right limb correction, and shoe refinement}
+
+The pose comparison uses the pose development dataset defined in Section~\ref{sec:pose-development-dataset}. It covers four runners and 5,870 manually reviewed knee and ankle locations. Every configuration produces a prediction for each location. Metrics are calculated for each runner and then averaged, giving every runner equal weight.
+
+Table~\ref{tab:pose-component-results} presents one configuration per row. The distance columns are lower for predictions closer to the reviewed coordinates, while the PCK columns are higher when more predictions fall within each threshold. Compared with the ViTPose baseline (V0), the PMPose baseline (F00) has a lower mean normalized keypoint distance, decreasing from 0.0328 to 0.0262. PCK increases from 85.2\% to 89.1\% at the 0.02 threshold and from 91.1\% to 92.4\% at the 0.05 threshold.
+
+Choosing the left--right assignment independently in each frame (FRAMEWISE) gives a mean normalized keypoint distance of 0.0264, similar to 0.0262 for F00. Using the temporal sequence (F10) reduces the distance to 0.0088. FRAMEWISE and F10 select different anatomical assignments in 101 reviewed frames.
+
+Ankle refinement using shoe evidence alone (F01) reduces the distance from 0.0262 to 0.0254. Adding the same refinement after temporal limb correction (F11) reduces it from 0.0088 to 0.0084. This refinement changes six evaluated coordinates relative to F10, and all six are closer to the reviewed coordinates. F11 provides the pose used at the start of the repair comparison.
+
+\begin{table*}[t]
+\centering
+\caption{Pose results averaged with equal weight for each of the four runners.}
+\label{tab:pose-component-results}
+\small
+\renewcommand{\arraystretch}{1.15}
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\textwidth}{@{}X>{\centering\arraybackslash}p{0.11\textwidth}>{\centering\arraybackslash}p{0.11\textwidth}>{\centering\arraybackslash}p{0.11\textwidth}>{\centering\arraybackslash}p{0.12\textwidth}>{\centering\arraybackslash}p{0.12\textwidth}@{}}
+\toprule
+\textbf{Configuration} &
+\shortstack{\textbf{Mean keypoint}\\\textbf{distance (px)}} &
+\shortstack{\textbf{Mean normalized}\\\textbf{keypoint distance}} &
+\shortstack{\textbf{Normalized ankle}\\\textbf{keypoint distance}} &
+\shortstack{\textbf{PCK@0.02}\\\textbf{for knees}\\\textbf{and ankles}} &
+\shortstack{\textbf{PCK@0.05}\\\textbf{for knees}\\\textbf{and ankles}} \\
+\midrule
+ViTPose baseline (V0) & 13.10 & 0.0328 & 0.0409 & 85.2\% & 91.1\% \\
+PMPose baseline (F00) & 10.33 & 0.0262 & 0.0339 & 89.1\% & 92.4\% \\
+Framewise limb correction (FRAMEWISE) & 10.40 & 0.0264 & 0.0340 & 89.0\% & 92.2\% \\
+Ankle refinement using shoe evidence (F01) &  9.96 & 0.0254 & 0.0323 & 89.2\% & 92.5\% \\
+Temporal limb correction (F10) &  3.62 & 0.0088 & 0.0099 & 93.5\% & 96.9\% \\
+Temporal limb correction with shoe evidence (F11) &  3.44 & 0.0084 & 0.0091 & 93.6\% & 97.0\% \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+Figure~\ref{fig:limb-swap-correction} illustrates the main difference between framewise and temporal correction. The upper row shows the original PMPose labels and the lower row shows the labels after temporal correction. Blue represents the left leg and orange represents the right leg. PMPose exchanges these labels in the two central frames, while temporal correction restores the assignments from the surrounding sequence without moving the estimated keypoints.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.95\textwidth]{fig5_qualitative_results.pdf}
+\caption{Example of temporal left--right limb correction.}
+\label{fig:limb-swap-correction}
+\end{figure*}
+
+\subsubsection{Bounded temporal repair}
+\label{sec:results_pose_repair}
+
+Table~\ref{tab:pose-repair-results} compares two repair methods, each with and without the final displacement bound. Each row gives one repair configuration, and the columns use the same distance and PCK measures as Table~\ref{tab:pose-component-results}. Before applying the bound, interpolation reduces the mean normalized keypoint distance from 0.00838 to 0.00490. Adding CoTracker reduces it further to 0.00487. With the displacement bound, interpolation alone reaches 0.00387, while CoTracker with interpolation reaches 0.00384. The aggregate difference associated with adding CoTracker is therefore 0.00003 in both comparisons. This difference is much smaller than the reductions associated with interpolation and the displacement bound.
+
+From F11 to the full repair configuration (R1), PCK increases from 93.6\% to 96.2\% at the 0.02 threshold and from 97.0\% to 99.3\% at the 0.05 threshold. Every repair configuration retains predictions for all 5,870 evaluated locations. R1 has the lowest mean normalized keypoint distance on the pose development dataset. Its aggregate difference from INTERP\_CAP is small: 0.00384 compared with 0.00387. We retain R1 as the complete system configuration for the downstream analyses.
+
+Across the two runs represented in the pose development dataset, R1 processes 1,036 flagged joint observations across frames. CoTracker trajectories are accepted for 232 of these observations, while 804 are repaired by interpolation. Of the accepted CoTracker coordinates, 97 coincide with annotations in this dataset and differ from interpolation. On this diagnostic subset, the mean normalized keypoint distance decreases from 0.006268 for interpolation to 0.004838 for CoTracker. 77 coordinates move closer to the annotations and 20 move farther away. This subset describes CoTracker's effect only when it changes the interpolation result.
+
+\begin{table*}[t]
+\centering
+\caption{Bounded repair results averaged with equal weight for each of the four runners.}
+\label{tab:pose-repair-results}
+\small
+\renewcommand{\arraystretch}{1.15}
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\textwidth}{@{}X>{\centering\arraybackslash}p{0.11\textwidth}>{\centering\arraybackslash}p{0.11\textwidth}>{\centering\arraybackslash}p{0.11\textwidth}>{\centering\arraybackslash}p{0.12\textwidth}>{\centering\arraybackslash}p{0.12\textwidth}@{}}
+\toprule
+\textbf{Configuration} &
+\shortstack{\textbf{Mean keypoint}\\\textbf{distance (px)}} &
+\shortstack{\textbf{Mean normalized}\\\textbf{keypoint distance}} &
+\shortstack{\textbf{Normalized ankle}\\\textbf{keypoint distance}} &
+\shortstack{\textbf{PCK@0.02}\\\textbf{for knees}\\\textbf{and ankles}} &
+\shortstack{\textbf{PCK@0.05}\\\textbf{for knees}\\\textbf{and ankles}} \\
+\midrule
+Pose before repair (F11) & 3.44 & 0.00838 & 0.0091 & 93.6\% & 97.0\% \\
+Interpolation, no displacement bound (INTERP\_NO\_CAP) & 1.96 & 0.00490 & 0.0041 & 95.4\% & 98.7\% \\
+CoTracker and interpolation, no displacement bound (R1\_NO\_CAP) & 1.95 & 0.00487 & 0.0041 & 95.5\% & 98.7\% \\
+Interpolation with displacement bound (INTERP\_CAP) & 1.55 & 0.00387 & 0.0028 & 96.1\% & 99.3\% \\
+CoTracker and interpolation with displacement bound (R1) & 1.54 & 0.00384 & 0.0028 & 96.2\% & 99.3\% \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+Figure~\ref{fig:connected-point-plot} shows the mean normalized keypoint distance for each of the four runners across the main pose configurations. Each coloured symbol represents one runner, and the black cross gives the mean with equal weight for each runner. Lower points indicate predictions closer to the reviewed coordinates. F01 and F10 are alternative component configurations rather than consecutive stages. Runner C has the largest baseline distance and the largest reduction after temporal left--right limb correction. For every runner, the distance is lower for R1 than for F11. FRAMEWISE and the configurations using interpolation alone are omitted for clarity and reported in Tables~\ref{tab:pose-component-results} and~\ref{tab:pose-repair-results}.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.65\textwidth]{fig_connected_point_plot.pdf}
+\caption{Mean normalized knee and ankle keypoint distance by pose configuration.}
+\label{fig:connected-point-plot}
+\end{figure*}
+
+\subsection{RQ2: Automatic gait analysis}
+
+\subsubsection{Detection and timing of gait events}
+\label{sec:results_gait_events}
+
+The gait annotation dataset defined in Section~\ref{sec:gait-annotation-dataset} contains 58 eligible contacts from 18 tasks representing 14 physical runners. Configuration R1 matches 54 contacts, misses four eligible contacts, and produces seven additional contacts. Initial contact, knee alignment, and takeoff can be compared for all 54 matched contacts. Contact detection is determined before bounded pose repair, so these counts are reported once rather than repeated across pose configurations.
+
+For R1, the mean absolute errors are 14.97~ms for initial contact, 5.09~ms for knee alignment, and 4.32~ms for takeoff. The corresponding medians are 12.50, 4.17, and 4.17~ms. One video frame corresponds to 4.17~ms.
+
+For the pose-derived event, bounded repair changes the knee alignment frame for five of the 54 matched contacts and reduces its mean absolute error from 12.96~ms before repair to 5.09~ms after repair. The displacement bound produces no further change in knee alignment timing. Initial contact and takeoff are not included in this ablation because they are determined by the shoe-contact branch and do not depend on bounded pose repair.
+
+Table~\ref{tab:gait-event-results} gives the number of matched contacts and three timing summaries for each event. The absolute error columns show the size of the difference without its direction. The signed mean error is positive when DromIA selects a later frame than the reference and negative when it selects an earlier frame. R1 selects initial contact 9.88~ms earlier than the reference on average, knee alignment 0.15~ms earlier, and takeoff 1.70~ms later.
+
+\begin{table*}[t]
+\centering
+\caption{Gait event timing for configuration R1 on 54 matched contacts.}
+\label{tab:gait-event-results}
+\small
+\renewcommand{\arraystretch}{1.15}
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+\textbf{Event} &
+\textbf{$N$} &
+\shortstack{\textbf{Mean absolute}\\\textbf{error}} &
+\shortstack{\textbf{Median absolute}\\\textbf{error}} &
+\shortstack{\textbf{Signed mean}\\\textbf{error}} \\
+\midrule
+Initial contact & 54 & 14.97 & 12.50 & $-9.88$ \\
+Knee alignment  & 54 &  5.09 &  4.17 & $-0.15$ \\
+Takeoff         & 54 &  4.32 &  4.17 & $+1.70$ \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsubsection{Classification of foot strike}
+\label{sec:results_footstrike}
+
+On the same gait annotation dataset, DromIA classifies 54 of the 58 eligible contacts, giving a coverage of 93.1\%. Its classification matches the manual reference for 43 of 58 contacts (74.1\%) when unclassified contacts are included and for 43 of 54 contacts (79.6\%) among the classified contacts.
+
+The confusion matrix in Table~\ref{tab:footstrike-results} places the reference classes in the rows and the DromIA classifications in the columns. Values on the matching diagonal are correct classifications, while the other cells show errors or contacts without a class. Nineteen of the 32 midfoot strikes are classified correctly, giving 59.4\% recall. Twenty-four of the 26 rearfoot strikes are classified correctly, giving 92.3\% recall. Ten midfoot strikes are classified as rearfoot, one as forefoot, and four contacts are unclassified.
+
+The reference contains no forefoot strikes, so recall for this class and macro-F1 across all three classes are not reported. Foot strike classification is reported only for R1 because bounded pose repair is not an input to the classifier.
+
+\begin{table}[t]
+\centering
+\caption{Foot strike confusion matrix for configuration R1 against the gait annotation dataset.}
+\label{tab:footstrike-results}
+\small
+\renewcommand{\arraystretch}{1.15}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+& \multicolumn{4}{c}{\textbf{DromIA classification}} \\
+\cmidrule(l){2-5}
+\textbf{Reference} &
+\textbf{MFS} &
+\textbf{RFS} &
+\textbf{FFS} &
+\textbf{Unclassified} \\
+\midrule
+MFS & 19 & 10 & 1 & 2 \\
+RFS & 0  & 24 & 0 & 2 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The 18 tasks represent 14 physical runners because four runners were recorded from two sagittal views. Every runner has a unique predominant pattern in the reference. DromIA produces a decisive result for 11 of the 14 runners (78.6\%). Ten are correct, one is incorrect, two have tied predicted patterns, and one has fewer than two classified contacts. Agreement is 10 of 14 runners (71.4\%) when indeterminate results are included and 10 of 11 (90.9\%) among decisive results.
+
+For eight of the ten correct results, all classified contacts have the same pattern. The other two remain correct despite disagreement among their classified contacts. Because this summary uses every available contact and both views when present, three correct results remain decisive even though one eligible contact is unclassified. The outcome counts are reported in Table~\ref{tab:runner-footstrike-results}.
+
+\subsection{RQ3: Comparison between sagittal views}
+\label{sec:results_paired_views}
+
+This exploratory comparison includes Runners A, B, and C. It uses the leg nearest the camera in each view, which means that it compares the left and right anatomical sides as well as the two views.
+
+The predominant foot strike pattern matches between views for two runners: midfoot for Runner A and rearfoot for Runner C. Runner B has a predominant midfoot pattern in the view from the right. In the view from the left, one contact is classified as midfoot and one as rearfoot, leaving no unique predominant pattern.
+
+Table~\ref{tab:paired-view-results} reports one measurement per row and one runner per column. Each cell gives the absolute difference between the mean from each view, followed in parentheses by the number of observations in the view from the left and the view from the right. Contacts are not matched individually across views. Contact time differs by no more than 2.78~ms. The differences in flexion and propulsion times range from 2.08 to 10.42~ms, while those in knee and tibial angles range from 0.46 to 5.33 degrees. Time and angle differences are kept separate because they use different units.
+
+\begin{table*}[t]
+\centering
+\caption{Absolute differences between sagittal views for the leg nearest the camera.}
+\label{tab:paired-view-results}
+\small
+\renewcommand{\arraystretch}{1.15}
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+\textbf{Measurement} &
+\textbf{Runner A} &
+\textbf{Runner B} &
+\textbf{Runner C} \\
+\midrule
+Contact time (ms)                      & 0.00 (2, 2) & 2.08 (2, 2)  & 2.78 (3, 2) \\
+Flexion time (ms)                      & 6.25 (2, 2) & 8.33 (2, 2)  & 6.25 (2, 2) \\
+Propulsion time (ms)                   & 6.25 (2, 2) & 10.42 (2, 2) & 2.08 (2, 2) \\
+Knee angle at contact (degrees)        & 5.33 (2, 2) & 4.76 (2, 2)  & 4.59 (3, 2) \\
+Tibial angle at contact (degrees)      & 3.28 (2, 2) & 0.46 (2, 2)  & 0.81 (3, 2) \\
+Foot--tibia angle at contact (degrees) & 2.49 (2, 2) & -- (0, 1)    & 2.07 (2, 2) \\
+Step length (cm)                       & -- (1, 0)   & -- (1, 0)    & -- (0, 1) \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+Both views contain at least two usable observations for contact time, flexion time, propulsion time, knee angle, and tibial angle. The foot--tibia angle is unavailable for Runner B in the view from the left. No runner has a calibrated step length for the relevant leg in both views, so no difference in step length can be calculated. Table~\ref{tab:paired-view-values} in the appendix gives the mean from each view and its number of observations.
+
+\subsection{RQ4: Descriptive comparison with manual expert measurements}
+\label{sec:results_expert}
+
+This comparison uses the expert measurement dataset defined in Section~\ref{sec:expert-measurement-dataset}. It covers two runners, Runners A and C, and four anatomical sides. The automatic summaries come from configuration R1 and follow the rules in Section~\ref{sec:expert_comparison}. The expert did not identify corresponding contacts or gait cycles, so the differences below are descriptive rather than measurement errors.
+
+For every anatomical side, the mean times from DromIA are greater than the expert values. Contact time is longer by 15.08 to 31.72~ms, flexion time by 10.58 to 17.00~ms, and propulsion time by 2.25 to 13.33~ms. Table~\ref{tab:expert-temporal-results} gives the values for all four sides.
+
+DromIA and the expert report the same predominant foot strike pattern for three of the four anatomical sides. The expert described tibial inclination as \textit{vertical} or \textit{flexed}, whereas DromIA measures an angle relative to the image horizontal. For Runner A, DromIA measures 76.02 degrees on the right and 74.51 degrees on the left. For Runner C, the values are 73.90 and 73.49 degrees. The categorical descriptions and angles are presented together without calculating agreement in Table~\ref{tab:expert-side-results}.
+
+For Runner A, DromIA's first complete interval of global flight is 20.50~ms shorter than the expert value. Runner C has no automatic value, and the two expert entries for this runner disagree, so no comparison is possible. The median two step duration is 3.25~ms longer than the expert value for Runner A and 2.50~ms longer for Runner C. These differences correspond to cadence values that are 0.91 and 0.74~steps/min lower. Table~\ref{tab:expert-cycle-results} gives the complete values.
+
+Calibrated step length is available for two of the four anatomical sides. For the left side of Runner A, the absolute difference from the expert value is 3.62~cm. For the right side of Runner C, it is 18.33~cm. No calibrated step ending on the other two sides is available in the analysed intervals. The underlying values are included in Table~\ref{tab:expert-side-results}.

@@ -1,0 +1,403 @@
+\section{Detailed method definitions}
+\label{app:method-details}
+
+\subsection{Temporal left--right limb correction}
+
+At each frame \(t\), the state \(s_t\) represents one of four assignments: the original PMPose labels, swapped knees, swapped ankles, or swapped knees and ankles.
+
+For side \(i\) in frame \(t\), let \(\mathbf{x}^{\mathrm{hip}}_{ti}\), \(\mathbf{x}^{\mathrm{knee}}_{ti}\), and \(\mathbf{x}^{\mathrm{ankle}}_{ti}\) be the hip, knee, and ankle image coordinates. Define the thigh and lower-leg vectors as
+
+\[
+\mathbf{u}_{ti}
+=
+\mathbf{x}^{\mathrm{hip}}_{ti}
+-
+\mathbf{x}^{\mathrm{knee}}_{ti},
+\qquad
+\mathbf{v}_{ti}
+=
+\mathbf{x}^{\mathrm{ankle}}_{ti}
+-
+\mathbf{x}^{\mathrm{knee}}_{ti}.
+\]
+
+For nonzero vectors, the signed score for knee bend is
+
+\[
+b_{ti}
+=
+\frac{
+\mathbf{u}_{ti}\times\mathbf{v}_{ti}
+}{
+\lVert\mathbf{u}_{ti}\rVert_2
+\,
+\lVert\mathbf{v}_{ti}\rVert_2
+},
+\]
+
+where \(\times\) denotes the scalar two-dimensional cross product. The score is dimensionless: its sign indicates the bend orientation in the image plane, while values close to zero indicate little signed bend. Reliable bend observations are the finite values satisfying \(|b_{ti}|>0.15\). For each side \(i\), the expected bend direction \(d_i\) is \(+1\) when their median is nonnegative and \(-1\) otherwise. If no reliable bend observations are available, \(d_i\) defaults to \(+1\). This case does not occur in the evaluation.
+
+For each candidate assignment, the score for the frame combines a penalty for bending in the wrong direction with a prior favouring the original PMPose labels:
+
+\[
+\begin{aligned}
+U_t(s) ={}&
+-\frac{w_d}{2}
+\sum_{i\in\{L,R\}}
+\left[
+\frac{\max(0,-d_i b_{ti}(s))}{\sigma_d}
+\right]^2 \\
+&+ w_I
+\left[
+m(s)\log(1-p_I)
++
+(2-m(s))\log p_I
+\right],
+\end{aligned}
+\]
+
+The first line penalises a knee bend only when it opposes the expected direction for that side. The second line favours retaining the original PMPose labels. Here, \(b_{ti}(s)\) is the signed bend under state \(s\), \(m(s)\in\{0,1,2\}\) is the number of swapped joint pairs, \(p_I\) controls the preference for unchanged labels, and \(w_d\), \(w_I\), and \(\sigma_d\) control the relative scale of the two terms.
+
+Under candidate assignment \(s\), the corresponding vectors are \(\mathbf{u}_{ti}(s)\) and \(\mathbf{v}_{ti}(s)\). For nonzero vectors, the knee angle in radians used by the transition score is
+
+\[
+\theta_{ti}(s)
+=
+\arccos\!\left(
+\frac{\mathbf{u}_{ti}(s)\cdot\mathbf{v}_{ti}(s)}
+{\lVert\mathbf{u}_{ti}(s)\rVert_2
+ \lVert\mathbf{v}_{ti}(s)\rVert_2}
+\right).
+\]
+
+For keypoint \(j\), let \(\mathbf{x}_{tj}(s)\) be its image coordinate under candidate state \(s\).
+
+Throughout this appendix, \(h_{tr}\) denotes the height in pixels of the automatically detected bounding box for runner \(r\) in frame \(t\). When the runner is fixed by context, we write \(h_t\).
+
+To describe the change from candidate state \(s'\) in frame \(t-1\) to candidate state \(s\) in frame \(t\), define
+
+\[
+\begin{aligned}
+\Delta^x_{tj}(s',s)
+&=
+\frac{
+\left\lVert
+\mathbf{x}_{tj}(s)-\mathbf{x}_{t-1,j}(s')
+\right\rVert_2
+}{h_t}, \\
+\Delta^\theta_{ti}(s',s)
+&=
+\theta_{ti}(s)-\theta_{t-1,i}(s'), \\
+\Delta^b_{ti}(s',s)
+&=
+b_{ti}(s)-b_{t-1,i}(s').
+\end{aligned}
+\]
+
+These quantities are the normalized keypoint displacement, change in knee angle, and change in signed bend. The transition score is
+
+\[
+\begin{aligned}
+V_t(s',s) ={}&
+-\frac{w_x}{2}
+\sum_j
+\left(
+\frac{\Delta^x_{tj}(s',s)}{\sigma_x}
+\right)^2 \\
+&-\frac{w_\theta}{2}
+\sum_{i\in\{L,R\}}
+\left(
+\frac{\Delta^\theta_{ti}(s',s)}{\sigma_\theta}
+\right)^2 \\
+&-\frac{w_c}{2}
+\sum_{i\in\{L,R\}}
+\left(
+\frac{\Delta^b_{ti}(s',s)}{\sigma_c}
+\right)^2 \\
+&+
+c(s',s)\log p_s
++
+\left[2-c(s',s)\right]\log(1-p_s).
+\end{aligned}
+\]
+
+The first three terms penalise abrupt changes in keypoint position, knee angle, and signed bend. The final term favours keeping the same left--right assignment between consecutive frames. The index \(j\) covers the four knee and ankle keypoints, \(i\) covers the left and right sides, and \(c(s',s)\in\{0,1,2\}\) is the number of assignments of joint pairs that change between states. The weights \(w_x\), \(w_\theta\), and \(w_c\), the scales \(\sigma_x\), \(\sigma_\theta\), and \(\sigma_c\), and the switch probability \(p_s\) are fixed implementation parameters. Terms involving missing or non-finite keypoints are omitted.
+
+The score for the initial state is
+
+\[
+\log \pi(s_1)
+=
+m(s_1)\log p_0
++
+\left(2-m(s_1)\right)\log(1-p_0).
+\]
+
+Here, \(m(s_1)\) is the number of swapped joint pairs in the first frame, and \(p_0\) is the prior probability that each pair begins with swapped labels.
+
+Viterbi selects the state sequence with the highest total score, combining the score for the initial state with the scores for the frames and transitions:
+
+\[
+\begin{aligned}
+s^{\mathrm{V}}_{1:T}
+= \operatorname*{arg\,max}_{s_{1:T}} \Bigg[{}&
+\log \pi(s_1)
++ \sum_{t=1}^{T} U_t(s_t) \\
+&+ \sum_{t=2}^{T} V_t(s_{t-1},s_t)
+\Bigg].
+\end{aligned}
+\]
+
+DromIA defines a first-order chain model with four states. Its log scores for frames and transitions use fixed implementation parameters rather than weights learned from training data. After normalization, this score has the standard factorisation of a linear-chain conditional random field \cite{lafferty2001crf,sutton2012crf}. Because the model forms a chain, Viterbi dynamic programming obtains the highest-scoring sequence exactly.
+
+The marginal probabilities used by the acceptance rule are calculated by forward--backward inference in the log domain. Let \(\operatorname{LSE}\) denote log-sum-exp. The forward scores are
+
+\[
+\begin{aligned}
+\alpha_1(s)
+&=\log\pi(s)+U_1(s),\\
+\alpha_t(s)
+&=U_t(s)+
+\operatorname{LSE}_{s'}
+\left[
+\alpha_{t-1}(s')+V_t(s',s)
+\right],
+&&t=2,\ldots,T.
+\end{aligned}
+\]
+
+The backward scores are
+
+\[
+\begin{aligned}
+\beta_T(s)&=0,\\
+\beta_t(s)
+&=\operatorname{LSE}_{s'}
+\left[
+V_{t+1}(s,s')
++U_{t+1}(s')
++\beta_{t+1}(s')
+\right],
+&&t=T-1,\ldots,1.
+\end{aligned}
+\]
+
+The marginal probability of state \(s\) in frame \(t\) is
+
+\[
+\begin{aligned}
+q_t(s) = \exp\!\Big(&
+\alpha_t(s)+\beta_t(s) \\
+&-\operatorname{LSE}_{r}
+[\alpha_t(r)+\beta_t(r)]
+\Big).
+\end{aligned}
+\]
+
+The log-sum-exp term normalizes the combined forward and backward scores across the four states, so the resulting probabilities for each frame sum to one.
+
+Let \(s_t^{\mathrm{V}}\) be the state selected by Viterbi, let state \(0\) denote the original labels, and let \(\tau=0.50\) be the threshold for accepting a swap from its marginal probability. The state actually applied to the coordinates is
+
+\[
+\widetilde{s}_t
+=
+\begin{cases}
+s_t^{\mathrm{V}},
+& s_t^{\mathrm{V}}=0
+\ \text{or}\
+q_t(s_t^{\mathrm{V}})\geq\tau,\\
+0,
+& \text{otherwise}.
+\end{cases}
+\]
+
+This acceptance rule is applied independently to each frame after Viterbi decoding. If a swap is rejected, the method returns directly to the original labels; it does not choose the state with the next highest score, repeat the decoding, or recalculate the marginal probabilities. The applied sequence may consequently differ from the sequence that maximises the chain score. The quantities \(q_t(s)\) are marginals of the specified compatibility model, not calibrated probabilities that an anatomical assignment is correct. This stage changes the left--right assignment of existing keypoints without modifying their image coordinates or reconstructing missing observations.
+
+\subsection{Ankle refinement using shoe evidence}
+
+Let \(M\) be a binary shoe mask and \(\mathbf{x}\) an ankle location. The minimum Euclidean distance from the point to the mask is
+
+\[
+d(\mathbf{x},M)
+=
+\min_{\mathbf{y}\in M}
+\left\lVert
+\mathbf{x}-\mathbf{y}
+\right\rVert_2 .
+\]
+
+Let \(t\), \(r\), \(s\), and \(k\) index the frame, runner, shoe side, and ankle keypoint, respectively. For mapped PMPose distribution \(L_{trk}(\mathbf{x})\), assigned shoe mask \(M_{trs}\), and runner height \(h_{tr}\), DromIA defines the shoe compatibility map
+
+\[
+\begin{aligned}
+S_{trs}(\mathbf{x}) ={}& (1-\lambda) \\
+&+ \lambda \exp\!\left(
+-\frac{d(\mathbf{x},M_{trs})^2}{2(\beta h_{tr})^2}
+\right),
+\end{aligned}
+\]
+
+and the reweighted distribution
+
+\[
+Q_{trk}(\mathbf{x})
+\propto
+L_{trk}(\mathbf{x})S_{trs}(\mathbf{x}).
+\]
+
+The product is normalized over all image locations to form a spatial distribution.
+
+Let \(\mathbf{x}^{P}_{trk}\) be the PMPose coordinate after label correction and
+
+\[
+\mathbf{x}^{Q}_{trk}
+=
+\operatorname*{arg\,max}_{\mathbf{x}} Q_{trk}(\mathbf{x})
+\]
+
+the candidate supported by shoe evidence. The candidate is accepted only when both conditions hold:
+
+\[
+\begin{aligned}
+\frac{Q_{trk}(\mathbf{x}^{Q}_{trk})}
+{Q_{trk}(\mathbf{x}^{P}_{trk})}
+&\geq \gamma_Q, \\
+\frac{S_{trs}(\mathbf{x}^{Q}_{trk})}
+{S_{trs}(\mathbf{x}^{P}_{trk})}
+&\geq \gamma_S.
+\end{aligned}
+\]
+
+Otherwise, DromIA retains the PMPose coordinate. No other keypoint type is relocated by shoe evidence.
+
+\subsection{Bounded temporal repair}
+
+For keypoint \(k\), the pose-quality score combines the peak \(P_{tk}\) and entropy \(H_{tk}\) of its mapped PMPose distribution:
+
+\[
+\mathrm{quality}_{tk}
+=
+\frac{1}{2}
+\left[
+\frac{P_{tk}}{P_{\max}}
++1
+-\frac{H_{tk}}{\log(192\times256)}
+\right],
+\]
+
+where \(P_{\max}\) is the maximum finite peak value in the processed pose sequence, and \(\log(192\times256)\) is a fixed reference scale. The mapped grid dimensions vary by crop, so this value need not equal the grid's maximum entropy. Each component is clipped to \([0,1]\). High values therefore indicate a distribution with a strong, concentrated peak. A keypoint has low quality when \(\mathrm{quality}_{tk}\) is below \(0.75\) times the median for that runner and keypoint.
+
+A knee or ankle opens a repair interval when it lies outside the runner bounding box expanded by \(0.05h_t\), when its displacement exceeds \(0.08h_t\) and its quality is low, or when a bilateral collapse begins. A bilateral collapse begins when left--right separation falls below \(0.025h_t\) and either joint moves by more than \(0.08h_t\). A trigger for mixed poses opens an interval when at least two shoulder or hip keypoints move by more than \(0.08h_t\) in the same frame.
+
+An anchor contains three consecutive finite frames with acceptable quality, displacement no greater than \(0.05h_t\), coordinates inside the expanded runner box, and bilateral separation of at least \(0.08h_t\). For bilateral repair, the direct anatomical assignment between the two boundary anchors must be shorter than the crossed assignment by at least \(0.03\) times the mean height of the two boundary-anchor boxes.
+
+CoTracker processes only intervals with accepted boundary anchors. Its endpoint must meet the visibility threshold and lie within \(0.05\) times the runner bounding-box height at the second anchor. Accepted trajectories are adjusted linearly to agree with both anchors. The unresolved span between anchors contains at most 24 frames. Coordinates not supplied by an accepted trajectory are interpolated between the nearest finite anchors. If only one boundary is available, it is held through the unresolved interval.
+
+The final displacement bound applies only to knees and ankles. Spans exceeding \(0.08h_t\) per frame are first reinterpolated. Any remaining violation is projected along its displacement vector to a length of \(0.08h_t\).
+
+\subsection{Temporal measurements}
+
+Let \(\tau(n)\) be the beginning of frame \(n\) and \(\delta(n)\) its duration. Contact time and its two phases, in milliseconds, are
+
+\[
+\begin{aligned}
+T_{\mathrm{contact}}
+&=1000
+\left[
+\tau(n_{\mathrm{TO}})
++\delta(n_{\mathrm{TO}})
+-\tau(n_{\mathrm{IC}})
+\right],\\
+T_{\mathrm{flexion}}
+&=1000
+\left[
+\tau(n_{\mathrm{KA}})
+-\tau(n_{\mathrm{IC}})
+\right],\\
+T_{\mathrm{propulsion}}
+&=1000
+\left[
+\tau(n_{\mathrm{TO}})
++\delta(n_{\mathrm{TO}})
+-\tau(n_{\mathrm{KA}})
+\right].
+\end{aligned}
+\]
+
+Flexion ends at the beginning of the frame of knee alignment, so that frame belongs to propulsion. The two phases sum to the complete contact time.
+
+For a valid alternating contact sequence, contacts \(i\) and \(i+2\) are consecutive initial contacts of the same foot. Their two step duration is
+
+\[
+D_i^{\mathrm{2step}}
+=
+1000
+\left[
+\tau(n_{\mathrm{IC},i+2})
+-
+\tau(n_{\mathrm{IC},i})
+\right]
+\quad\mathrm{ms},
+\]
+
+The median of all complete cycles is reported as the two step duration for that runner. Cadence is
+
+\[
+C
+=
+\frac{2\times 60{,}000}
+{\operatorname{median}_i(D_i^{\mathrm{2step}})}
+\quad\mathrm{steps/min}.
+\]
+
+When no complete cycle exists, cadence uses the median interval between consecutive contacts of opposite feet:
+
+\[
+C
+=
+\frac{60{,}000}
+{\operatorname{median}_i(D_i^{\mathrm{step}})}
+\quad\mathrm{steps/min}.
+\]
+
+\subsection{Foot strike position}
+
+Let \(\mathcal{O}_{trs}\) be the lower shoe boundary at initial contact. Points within vertical tolerance \(\epsilon_{tr}\) of ground height \(g_{trs}\) form
+
+\[
+\mathcal{C}_{trs}
+=
+\left\{
+(x,y)\in\mathcal{O}_{trs}
+:
+y \geq g_{trs}-\epsilon_{tr}
+\right\}.
+\]
+
+The standard profile uses the strict tolerance when strict support is present and the wider tolerance for extremity-only support. If the adaptive position is unavailable but the ground and curve are available, the fallback tolerance is \(1.5+\max(g_{trs}-\max y,0)\) pixels. The journal profile instead uses the fixed band in Appendix~\ref{app:simplified-models}. The mean horizontal coordinate is normalized by the visible outsole extent.
+
+\[
+u_{trs}
+=
+\frac{\bar{x}_{trs}-x_{\min,trs}}
+{x_{\max,trs}-x_{\min,trs}}.
+\]
+
+Here, \(\bar{x}_{trs}\) is the mean horizontal coordinate of \(\mathcal{C}_{trs}\), while \(x_{\min,trs}\) and \(x_{\max,trs}\) are the horizontal limits of the complete visible outsole boundary. The direction of travel then orients the value from heel to forefoot:
+
+\[
+p_{trs}
+=
+\begin{cases}
+u_{trs}, & \text{if the runner moves to the right},\\
+1-u_{trs}, & \text{if the runner moves to the left}.
+\end{cases}
+\]
+
+Thus, \(p_{trs}=0\) denotes the heel end of the visible outsole and \(p_{trs}=1\) the forefoot end.
+
+\subsection{Propagation from expert corrections using model evidence}
+
+Knee and ankle corrections displaced by at least 3 pixels from the automatic pose seed propagation. CoTracker follows the corrected point within a window of 24 frames in each direction, and overlapping windows are processed together. Propagation is restricted to connected intervals that meet the anomaly criteria. Reviewed frames and frames without an accepted trajectory remain unchanged.
+
+Within each eligible frame, DromIA reweights the stored PMPose distribution using the CoTracker trajectory, local motion consistency, compatibility with the runner's limb length, and separation from the contralateral joint. Tracker influence decreases with temporal distance from the expert correction. The distribution maximum becomes a proposal based on the model, after which a constraint on limb length is applied without moving expert anchors. Every proposal retains its source anchor and preceding pose revision.

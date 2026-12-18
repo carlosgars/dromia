@@ -18,5 +18,7 @@ SAM license. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 The DromIA source license is pending review. Do not redistribute this repository until a
 `LICENSE` file has been added.
 
-Paper: manuscript forthcoming; see [docs/method.md](docs/method.md) for the exact
+The [working manuscript](docs/paper/README.md) includes methods, results and the simplified equations; see [docs/method.md](docs/method.md) for the exact
 paper-to-code correspondence and `CITATION.cff` for the software citation.
+
+See [journal profiles and historical development evidence](docs/method.md#optional-journal-profiles) for the optional tracker-free methods.

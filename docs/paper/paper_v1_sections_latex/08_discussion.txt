@@ -1,0 +1,72 @@
+\section{Discussion}
+\label{sec:discussion}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\subsection{Principal findings}
+\label{sec:discussion_principal_findings}
+
+The proof of concept evaluation supports the feasibility of using DromIA as an integrated workflow for automating biomechanical gait analysis from crowded sagittal marathon footage while allowing expert review and pose correction. By combining runner and shoe segmentation, probabilistic pose estimation, temporal information, selective point tracking, and bounded pose repair, the workflow produces lower-limb pose sequences and derives gait events, foot strike patterns, and selected biomechanical measurements from real marathon footage. This evidence supports the proposed method, but general measurement accuracy has not been established.
+
+On the pose development dataset, temporal left--right limb correction and bounded pose repair produce the clearest reductions in normalized keypoint distance. CoTracker produced only a small aggregate improvement, although the diagnostic subset suggests that it may be useful in selected intervals.
+
+The effect of pose repair depends on the measurement. It improves knee alignment timing because that event depends on the repaired knee coordinates. Initial contact, takeoff, contact matching, and foot strike classification instead depend on shoe contact and do not change after pose repair. Agreement for foot strike must therefore be considered together with classification coverage. Some measurements are close to the expert values, but the comparison does not establish measurement accuracy or agreement.
+
+\subsection{Correctable sources of pose error}
+\label{sec:discussion_pose}
+
+Framewise left--right limb correction does not improve on the PMPose baseline (F00), whereas temporal left--right limb correction produces a large reduction in normalized keypoint distance. The benefit comes from evaluating anatomical assignments over time rather than from the anatomical score calculated for each frame in this development set. Temporal correction also produces a larger reduction than ankle refinement using shoe evidence. Shoe masks change only six evaluated coordinates, so the present results support treating them as a local source of ankle evidence rather than as a general pose improvement.
+
+Bounded temporal pose repair further reduces normalized keypoint distance and improves the timing of knee alignment. Interpolation over the selected intervals and the final displacement bound explain essentially all of the aggregate pose improvement. CoTracker produces only a very small additional reduction across all annotated coordinates. Among the 97 annotated coordinates where an accepted CoTracker trajectory differs from interpolation, 77 move closer to the development annotations and 20 move farther away. These results suggest that CoTracker may be useful for selected intervals. The present development data are insufficient to establish whether this contribution generalizes.
+
+The comparison between the ViTPose baseline (V0) and PMPose baseline (F00) has a different limitation. The ViTPose baseline uses ViTPose-B with runner bounding boxes, whereas the PMPose baseline uses PMPose-B with bounding boxes and person masks. Their difference cannot be attributed to the mask alone because both the pose estimator and the use of a person mask change. An experiment using PMPose-B with only a bounding box is required to isolate the effect of the person mask.
+
+\subsection{Remaining sources of error in gait events}
+\label{sec:discussion_gait}
+
+Initial contact has the largest timing difference from the labelled development reference and tends to be detected earlier. Because initial contact and takeoff are determined by the shoe-contact branch rather than bounded pose repair, improvements to pose trajectories do not address these errors. The remaining errors may originate from shoe segmentation, estimation of the ground line, extraction of the visible outsole boundary, and the contact thresholds, each of which can affect the selected contact frame.
+
+The unmatched contacts show that event detection remains a matching problem as well as a timing problem. The evaluation must include missing and additional events rather than remove them before calculating performance. In field footage, overlapping runners can prevent a foot or shoe from remaining observable. Similar visibility constraints have been reported in manual analysis of marathon video \cite{gamezpaya2023footstrikecadence}.
+
+Errors in foot strike are concentrated in the midfoot class, while rearfoot strikes are classified more consistently. This may reflect the difficulty of locating a discrete position at first contact when the visible contact region is close to a class boundary. The reference contains no forefoot strikes, so the experiment provides no evidence about that class. Evaluation with all three patterns is required before making general claims about the classification of foot strike.
+
+The exploratory analysis by runner suggests that aggregating several contacts can provide a more stable estimate of the predominant foot strike pattern, particularly when individual contacts are uncertain or unavailable.
+
+\subsection{Sensitivity to view and event selection}
+\label{sec:discussion_biomechanics}
+
+The expert measurement dataset provides a limited comparison with manual expert analysis, with some measurements showing close descriptive correspondence. DromIA and the expert report the same predominant foot strike pattern for three of the four anatomical sides, and the cadence values differ by 0.91 and 0.74~steps/min for the two runners. Cadence is calculated from the two step duration, so these values provide one temporal comparison rather than separate evidence. DromIA's mean contact, flexion, and propulsion times are longer for every anatomical side. Other comparisons differ more substantially, use different representations, are unavailable, or cannot be matched to the same observations. The expert measurements were not used to select the pose configuration or parameter values, but the dataset covers only two runners and remains descriptive.
+
+Across the two views, using the leg nearest the camera, differences in contact time range from 0 to 2.78~ms, differences in phase time from 2.08 to 10.42~ms, differences in knee angle from 4.59 to 5.33 degrees, and differences in tibial angle from 0.46 to 3.28 degrees. These quantities use different units and are not ranked on a common scale. The differences also cannot be attributed to viewpoint alone: the opposite views use opposite anatomical sides and therefore combine projection effects with natural left--right gait asymmetry.
+
+The predominant foot strike pattern is consistent for two runners, but an unresolved tie for the third shows that the mode for a runner also depends on the number and consistency of the observed contacts. Each 2D measurement requires separate evaluation \cite{leporace2023validity}. The comparison across views measures consistency, not accuracy, because neither view is an independent reference.
+
+\subsection{Role of expert review}
+\label{sec:discussion_expert_loop}
+
+Experts can inspect the automatic pose, gait events, biomechanical measurements, and missing outputs. After correcting the pose, they can recalculate the measurements. Systems that include expert review use a similar division between automatic processing and expert refinement in medical imaging \cite{budd2021survey}.
+
+Correction propagation is implemented but is not an evaluated contribution of the present work. The evaluation does not measure its accuracy or whether the workflow reduces specialist effort. We did not collect paired completion times for DromIA and Kinovea or measure the time spent on active review, and the participating expert did not complete a formal usability assessment. Experts correct pose keypoints, but gait events and biomechanical measurements can only be viewed. The interface alone also does not prevent automation bias \cite{parasuraman2010complacency,goddard2012automationbias}. A later study must measure whether specialists detect incorrect results, how many frames they correct, and whether propagated corrections reduce active review time without reducing measurement quality.
+
+\subsection{Limitations}
+\label{sec:discussion_limitations}
+
+The three datasets have different limitations. The pose development dataset is not independent ground truth: it covers only the left and right knees and ankles and was created by manually reviewing and correcting system predictions. The gait annotation dataset was created by an annotator without expertise in biomechanics who did not see DromIA outputs during labelling. It was not reviewed by a biomechanics expert and was used for parameter selection, so it is a development reference rather than an expert annotation from a separate test set. The expert measurement dataset covers only two runners, which limits the conclusions that can be drawn from that comparison.
+
+The evaluation data covers only a limited range of real world conditions. Performance may differ with changes in camera position, image quality, running speed, crowd density, and occlusion patterns. In addition, the data used to evaluate foot strike classification contain no examples of forefoot strike.
+
+The contribution and generality of some pipeline components also remain uncertain. Several stages rely on manually selected numerical thresholds, including runner and shoe association, temporal left--right limb correction, ankle refinement, pose repair, and gait event detection. The available development data are insufficient to determine whether these threshold values generalize to other recordings or should be recalibrated under different conditions.
+
+The expert review workflow and correction propagation were implemented but not evaluated systematically.
+
+Computational cost is another practical limitation. In development runs using \(1008 \times 1008\)-pixel inputs, MLX SAM 3.1 processed approximately 2.3~frames/s on a MacBook with an M5 Max processor and 64~GB of unified memory, and 0.17~frames/s on an M3 MacBook Air with 16~GB. These figures are provided only to indicate the approximate computational cost of the current implementation; they were not obtained through standardised performance benchmarking.
+
+\subsection{Future work}
+\label{sec:discussion_future_work}
+
+Future work should first focus on improving calibration and validating DromIA on a larger and more diverse dataset. A larger development set would allow the method and its numerical thresholds to be calibrated more robustly, followed by evaluation on a separate test set with different runners and recordings and a wider range of camera positions, image qualities, running speeds, levels of crowding, occlusion patterns, and all three foot strike classes. Expert annotations should provide reference gait events and biomechanical measurements for the variables evaluated by DromIA, and repeated annotations would allow agreement within and between experts to be quantified. The component ablations should also be repeated on independent test data to determine whether the improvements observed during development generalize to other runners and recordings.
+
+The expert review workflow should also be evaluated more directly. It is intended to allow specialists to review and correct the automatic analysis while retaining control over the final results. Future studies should therefore examine review time, usability, errors detected and missed during review, and the accuracy of propagated pose corrections. Because DromIA preserves expert corrections, annotations, and validated poses, the review process also provides traceability and creates curated data that could support future improvements to the models.
+
+Computational efficiency remains another area for improvement, particularly in the segmentation stage. Possible approaches include avoiding video intervals without relevant runners, reducing spatial or temporal resolution, using a cheaper detector before segmentation, and improving the use of temporal propagation. These changes should be evaluated for both processing speed and their effect on downstream gait measurements.
+
+In the longer term, the validated data collected through expert review could be used to refine the existing models or develop smaller models specialised for this task.

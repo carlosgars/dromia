@@ -39,8 +39,10 @@ class GroundCalibration(BaseModel):
     def project(self, point_xy: tuple[float, float] | np.ndarray) -> tuple[float, float] | None:
         if not self.valid:
             return None
-        point = np.asarray(point_xy, np.float64).reshape(1, 1, 2)
-        mapped = cv2.perspectiveTransform(point, np.asarray(self.homography, np.float64))[0, 0]
+        homogeneous = np.asarray(self.homography, np.float64) @ np.array([*point_xy, 1.0])
+        if not np.isfinite(homogeneous).all() or abs(homogeneous[2]) < 1e-12:
+            return None
+        mapped = homogeneous[:2] / homogeneous[2]
         return (float(mapped[0]), float(mapped[1])) if np.isfinite(mapped).all() else None
 
     def fingerprint(self) -> str:

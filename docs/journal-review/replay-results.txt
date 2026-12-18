@@ -1,0 +1,63 @@
+R1 initial contacts, scored / mapped outside groups / unmapped 61 2 25
+Outside mapped events (task, side, frame) [('138', 'right', '571'), ('138', 'right', '726')]
+IC window 25 ms  paired 53  missed 5  extra 8  MAE 12.657 ms
+IC window 50 ms  paired 53  missed 5  extra 8  MAE 12.657 ms
+IC window 100 ms  paired 53  missed 5  extra 8  MAE 12.657 ms
+IC window 250 ms  paired 54  missed 4  extra 7  MAE 14.969 ms
+Strike cells [(('MFS', 'FFS'), 1), (('MFS', 'MFS'), 19), (('MFS', 'RFS'), 10), (('RFS', 'RFS'), 24)]
+Errors (ms)  signed mean / MAE / median abs / max abs / runner-balanced MAE
+IC [ -9.877  14.969  12.5   137.5    13.382]
+KA [-0.154  5.093  4.167 91.667  4.003]
+TO [ 1.698  4.321  4.167 12.5    4.328]
+duration [ 11.574  16.821  16.667 133.333  15.418]
+Matched runners 14 KA endpoint predictions 1
+Matched phase status {'valid': 53, 'endpoint_alignment_withheld': 1}
+direct n, IC bias/MAE ms, correct strikes 3 [-13.889  13.889] 0
+kinematic_refinement n, IC bias/MAE ms, correct strikes 51 [-9.641 15.033] 43
+Zero stored strike contact fraction False n / correct 3 0
+Zero stored strike contact fraction True n / correct 51 43
+Reported 54 bias / MAE ms -9.877 14.969
+First direct within reported stance 54 bias / MAE ms 3.858 10.648
+knee_angle_deg paired N / mean / mean abs / median abs / max abs 54 [ 3.589  4.609  2.237 77.567]
+tibia_horizontal_angle_deg paired N / mean / mean abs / median abs / max abs 54 [-1.779  4.589  2.812 39.92 ]
+flexion paired N / mean / mean abs / median abs / max abs 53 [ 11.242  16.274  12.5   133.333]
+propulsion paired N / mean / mean abs / median abs / max abs 53 [-0.     4.717  4.167 20.833]
+foot_tibia_angle_deg paired N / mean / mean abs / median abs / max abs 38 [-1.839  3.485  2.262 36.771]
+Mask replay (fixed matches) strike paths {('fallback_only', 'nonnegative_clearance'): 51, ('reported', 'fallback'): 51, ('first_direct', 'extremity'): 33, ('first_direct', 'strict_position'): 21, ('reported', 'extremity'): 3}
+reported {('RFS', 'RFS'): 24, ('MFS', 'RFS'): 10, ('MFS', 'FFS'): 1, ('MFS', 'MFS'): 19} correct 43
+first_direct {('RFS', 'RFS'): 23, ('MFS', 'FFS'): 7, ('MFS', 'RFS'): 8, ('MFS', 'MFS'): 15, ('RFS', 'MFS'): 1} correct 38
+Strike changes {('RFS', 'RFS'): 29, ('RFS', 'FFS'): 2, ('FFS', 'FFS'): 1, ('MFS', 'MFS'): 13, ('MFS', 'FFS'): 4, ('MFS', 'RFS'): 2, ('RFS', 'MFS'): 3}
+Absolute ground discrepancy at matched IC, median/max px, N > strict tolerance [ 0.1606 11.8418] 9
+Missing (PCK failures, distance omitted) 16 F10_cap_only 14 [52 52 53 53 55 55 55 56 56 56 59 59 60 60]
+Missing (PCK failures, distance omitted) 537 F10_cap_only 4 [812 812 813 813]
+Missing (PCK failures, distance omitted) 537 F10_interp_cap_no_quality 4 [812 812 813 813]
+Pose diagnostics {'reviewed_frames_with_finite_reference': 1473, 'extra_moves_scored': 85, 'extra_flags_scored': 85, 'reviewed_exact_F00': 3412, 'reviewed_exact_R1': 3728, 'reviewed_shoe_changes': 6, 'gate_changes_full_four_tracks': 0, 'simpler_closer': 42, 'simpler_farther': 86, 'simpler_changed': 128, 'objects_in_pose_runs': 13, 'pre_cap_flags': 898, 'post_cap_flags': 1036, 'tracker_final': 232, 'added_flags_actually_moved': 117}
+Model, equal-runner error, PCK .02/.05 (%), individual errors in runner ID order [0, 16, 36, 537]
+F00                          0.02624013 89.105 92.362 [0.0265595 0.0223604 0.0499936 0.006047 ]
+F10                          0.00877876 93.516 96.853 [0.0084655 0.0147653 0.0080623 0.003822 ]
+F11                          0.00838422 93.569 96.953 [0.0084655 0.0138197 0.0079108 0.0033409]
+R1                           0.00384141 96.209 99.256 [0.0039694 0.0067688 0.0037267 0.0009007]
+R1_NO_CAP                    0.00487287 95.461 98.670 [0.0050909 0.0088203 0.0045722 0.0010081]
+INTERP_NO_CAP                0.00489929 95.382 98.670 [0.0051089 0.0088614 0.0046216 0.0010052]
+INTERP_CAP                   0.00386900 96.130 99.256 [0.0039897 0.0068124 0.0037761 0.0008979]
+F10_interp_cap               0.00383453 96.271 99.256 [0.0039897 0.0067069 0.0037591 0.0008824]
+F10_cap_only                 nan 94.606 97.870 [0.0059562       nan 0.0049842       nan]
+F10_interp_cap_no_quality    nan 96.420 99.278 [0.0039573 0.0060071 0.003954        nan]
+no_gate                      0.00877876 93.516 96.853 [0.0084655 0.0147653 0.0080623 0.003822 ]
+no_angle                     0.00837861 93.563 96.963 [0.0084655 0.0131647 0.0080623 0.003822 ]
+no_bend_change               0.00902990 93.453 96.775 [0.0084655 0.0157671 0.0080651 0.003822 ]
+no_direction                 0.01129996 92.989 96.310 [0.0084655 0.0152164 0.0176959 0.003822 ]
+position_direction           0.00936500 93.184 96.583 [0.0084655 0.0155612 0.0096113 0.003822 ]
+position                     0.01563157 91.459 94.827 [0.0084655 0.016773  0.0334659 0.003822 ]
+Changed finite-reference frame states vs F10 {'no_gate': 0, 'F10': 0, 'no_angle': 7, 'no_bend_change': 4, 'no_direction': 19, 'position_direction': 17, 'position': 85}
+Fixed R1 contact windows, KA MAE (ms) / frames differing from R1 (count of events)
+F00 12.963 5
+F10 12.963 5
+F11 12.963 5
+R1 5.0926 0
+R1_NO_CAP 5.0926 0
+INTERP_NO_CAP 5.0926 0
+INTERP_CAP 5.0926 0
+F10_interp_cap 5.0926 0
+F10_cap_only 5.1698 1
+F10_interp_cap_no_quality 5.1698 1

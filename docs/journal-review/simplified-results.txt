@@ -1,0 +1,19 @@
+Identity paths and corrected coordinates reproduced on 33 tracks.
+R1 runner-balanced normalized distance (5870 model-assisted points) 0.00384141
+Journal runner-balanced normalized distance (5870 model-assisted points) 0.00383453
+Frozen v5 masks and identity. New event detection and matching. 58 eligible contacts.
+Variant             pairs missed extra duration_n onset_MAE_ms duration_MAE_ms bias_ms strike_correct
+R1                     54      4     7         54       14.969          16.821  11.574             43
+F10 + repair           54      4     7         54       14.969          16.821  11.574             43
+Refined / band         54      4     7         54       14.969          16.821  11.574             43
+Direct / adaptive      54      4     7         53       10.340          12.186  -1.965             39
+Journal                54      4     7         53       10.340          12.186  -1.965             47
+Straight line          52      6     7         52       16.106          18.750  -6.410             41
+Unknown gaps only      55      3    17         54       34.091          54.784 -52.778             27
+Direct runs only       53      5    17         51       35.142          54.902 -52.941             26
+Minimal gait           52      6    14         52       33.253          50.321 -46.635             24
+Matched by only one method: ['task135:row47', 'task141:row70']
+Original complete, journal incomplete or missed: ['task135:row47']
+R1 shared complete durations 53 MAE (ms) 16.745
+Journal shared complete durations 53 MAE (ms) 12.186
+Extra detections count only within reference-bearing runner/side groups.

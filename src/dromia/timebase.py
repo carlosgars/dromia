@@ -7,6 +7,7 @@ those indices into seconds without silently substituting an analysis frame rate.
 from __future__ import annotations
 
 import struct
+from collections import Counter
 from pathlib import Path
 
 import cv2
@@ -57,7 +58,7 @@ class VideoTimebase(BaseModel):
 
 def inspect_video(
     path: Path,
-    frame_indices: list[int] | np.ndarray,
+    frame_indices: list[int] | np.ndarray | None,
     *,
     fps_override: float | None = None,
     capture_fps_override: float | None = None,
@@ -81,10 +82,10 @@ def inspect_video(
         capture.release()
     pts_are_usable = usable_decoded_timestamps(decoded_timestamps)
     decoded_count = len(decoded_timestamps)
-    source_count = metadata_count or decoded_count
+    source_count = max(metadata_count, decoded_count)
     if fps_override is not None:
         fps = float(fps_override)
-        media_timestamps = [index / fps for index in range(source_count)]
+        media_timestamps = [index / fps for index in range(decoded_count)]
         timing_source = "explicit_fps_override"
     elif pts_are_usable:
         media_timestamps = normalize_timestamps(decoded_timestamps)
@@ -97,7 +98,7 @@ def inspect_video(
         timing_source = "opencv_decoded_pts"
     else:
         fps = float(metadata_fps)
-        media_timestamps = [index / fps for index in range(source_count)] if fps > 0 else []
+        media_timestamps = [index / fps for index in range(decoded_count)] if fps > 0 else []
         timing_source = "video_metadata_cfr_fallback"
     if not np.isfinite(fps) or fps <= 0:
         raise ValueError(f"Video has no valid FPS metadata and no override was supplied: {video}")
@@ -119,8 +120,12 @@ def inspect_video(
         else "media_timeline_assumed_real_time"
     )
 
-    indices = [int(value) for value in frame_indices]
-    duplicates = sorted({value for value in indices if indices.count(value) > 1})
+    indices = (
+        list(range(decoded_count))
+        if frame_indices is None
+        else [int(value) for value in frame_indices]
+    )
+    duplicates = sorted(value for value, count in Counter(indices).items() if count > 1)
     invalid = [value for value in indices if value < 0 or (source_count and value >= source_count)]
     if invalid:
         raise ValueError(f"Analyzed frame indices are outside the source video: {invalid[:10]}")

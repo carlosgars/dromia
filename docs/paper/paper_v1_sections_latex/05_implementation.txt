@@ -1,0 +1,30 @@
+\section{Implementation}
+\label{sec:section_4_implementation}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+This section describes the DromIA system architecture, expert review interface, and execution strategy.
+
+\subsection{System architecture}
+\label{sec:subsection_4_1}
+
+DromIA is developed to run locally on Apple Silicon computers. A native macOS backend manages uploaded videos, executes the pipeline, stores masks, pose revisions, and gait measurements, and exposes a local HTTP interface to the annotation application.
+
+Implementation details, model versions, runtime libraries, and stored metadata are reported in Appendix~\ref{app:implementation-details}.
+
+\subsection{Expert review interface}
+\label{sec:subsection_4_3}
+
+The review interface is a DromIA-specific fork of the Computer Vision Annotation Tool (CVAT) \cite{cvatsoftware}. Each source video is represented as a CVAT project, and each runner clip is represented as a task containing the corresponding automatic pose.
+
+The expert edits pose keypoints using CVAT's video-annotation interface. Selecting \textit{Update Pose} creates an expert-updated revision containing the fixed corrections and proposals for eligible unreviewed frames. The revision is returned to the task for further review.
+
+Selecting \textit{Generate Metrics} calculates the biomechanical variables from the active pose revision, cached shoe masks, video timestamps, and ground calibration. Results are presented in a video overlay and metrics panel. When the pose changes, previous measurements are marked as outdated until recalculated.
+
+The interface exports the active pose and its measurements. Pose keypoints are editable, while gait events and measurements are read-only.
+
+Appendix~\ref{app:cvat-interface} shows the CVAT project structure, runner annotation view, and biomechanical metrics panel.
+
+\subsection{Execution strategy}
+\label{sec:subsection_4_4}
+
+Segmentation completes before the analysis of individual runners begins. PMPose is then applied separately to each retained runner, while expert review and metric generation reuse the stored model outputs. This separation prevents pose correction from repeating the more expensive segmentation stage. Further execution and runtime details are provided in Appendix~\ref{app:implementation-details}.

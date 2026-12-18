@@ -24,6 +24,7 @@ def parser() -> argparse.ArgumentParser:
     model_commands.add_parser("verify")
     run = commands.add_parser("run", help="analyze one video")
     run.add_argument("video", type=Path)
+    run.add_argument("--profile", choices=("standard", "journal", "minimal"), default="standard")
     run.add_argument("--capture-fps", type=float)
     run.add_argument("--runs-dir", type=Path)
     stack_parser = commands.add_parser("stack", help="manage the local DromIA/CVAT stack")
@@ -45,6 +46,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 1
     elif args.command == "run":
         base = dromia_config.DromiaConfig()
+        if args.profile != "standard":
+            base = base.journal_profile(minimal=args.profile == "minimal")
         updates: dict[str, object] = {}
         if args.runs_dir is not None:
             updates["runs_dir"] = args.runs_dir

@@ -1,0 +1,21 @@
+Identity verified 20260831_005507_runner_1326_pmpose-b_exact_native 1
+Identity verified 20260831_010103_runner_1408_pmpose-b_exact_native 1
+Identity verified 20260831_010407_runner_1529_pmpose-b_exact_native 1
+Identity verified 20260831_010701_pack_01_pmpose-b_exact_native 3
+Identity verified 20260831_012814_pack_01_pmpose-b_exact_native_retry 3
+Identity verified 20260831_014027_pack_01_pmpose-b_exact_native 10
+Identity verified 20260831_092655_pack_01_pmpose-b_exact_native 14
+References 58 task views 18
+R1 runners with altered event lists [29, 451, 470, 511, 251] different side/frame contacts 25
+R1 replay matched 54 extra within groups 7 complete 54 duration MAE ms 16.821 strike correct 43
+R1 live-layout matched 54 extra within groups 7 complete 51 duration MAE ms 16.83 strike correct 43
+task134:row51 replay vs live-layout (366, 412, 16.666666666666668, True) (366, None, None, True)
+task135:row46 replay vs live-layout (373, 417, 12.5, True) (373, None, None, True)
+task135:row47 replay vs live-layout (447, 494, 20.833333333333336, True) (447, None, None, True)
+journal runners with altered event lists [29, 451, 470, 511, 251] different side/frame contacts 20
+journal replay matched 54 extra within groups 7 complete 53 duration MAE ms 12.186 strike correct 47
+journal live-layout matched 54 extra within groups 7 complete 51 duration MAE ms 12.418 strike correct 47
+task134:row51 replay vs live-layout (369, 412, 4.166666666666667, True) (369, None, None, True)
+task135:row46 replay vs live-layout (374, 417, 8.333333333333334, True) (374, None, None, True)
+replay 53 shared complete MAE ms R1 / journal 16.745 12.186
+live-layout 51 shared complete MAE ms R1 / journal 16.83 12.418

@@ -1,0 +1,23 @@
+\section{Ethical considerations}
+\label{sec:ethics}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\subsection{Data collection and participant privacy}
+
+The study uses video recordings captured for research purposes on a public street at kilometre~33 of the 2023 Valencia Marathon.
+
+Each runner is represented by a study identifier, and the analysis does not use names or other direct identifiers. Faces are blurred in the principal figures that show the recorded footage to reduce identifiability.
+
+\subsection{Human-centered and hybrid intelligence}
+
+DromIA was designed as a human-centered system. Its automated analysis supports, rather than replaces, expert judgement. In this hybrid-intelligence perspective, the system combines complementary human and machine capabilities: automated pose processing, gait-event detection, and biomechanical measurement reduce the amount of information that must be processed manually, while the review interface preserves expert oversight and allows model outputs to be inspected and corrected. This design is consistent with work on ethical feedback generation for assisted psychomotor systems and human-centered frameworks for responsible, collaborative, and explainable intelligent systems \cite{portaz2024harmonizing,portaz2025developing}.
+
+The system is intended for biomechanical assessment under expert supervision. It does not issue medical diagnoses, estimate injury risk, or prescribe training. The expert remains responsible for reviewing the pose, gait events, and measurements and for the final interpretation of the analysis.
+
+\subsection{Data reuse and model development}
+
+Expert corrections are not used automatically for model training. Any future use of these corrections for model development requires appropriate consent and ethical approval.
+
+\subsection{Use of generative AI}
+
+Generative AI tools were used during the development of this work to support writing, editing, software development, literature discovery, and the gathering and synthesis of background information. Their outputs were reviewed as appropriate for their intended use and modified when necessary. Generative AI was not treated as a source of scientific evidence and was not used to generate experimental data or reported results. Bibliographic references identified with the assistance of these tools, as well as factual claims derived from them, were verified against the original sources. The interpretation of the experiments and the conclusions presented in this work remained under the responsibility of the authors. No identifiable participant data or source video footage were provided to external generative AI systems.

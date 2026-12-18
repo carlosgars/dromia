@@ -51,7 +51,9 @@ def decode_temporal_biomechanics(
     frame_count, object_count = points.shape[:2]
     corrected = points.copy()
     state_path = np.zeros((frame_count, object_count), dtype=np.int8)
-    state_probability = np.zeros((frame_count, object_count, len(STATE_BITS)), dtype=np.float32)
+    state_probability = np.full(
+        (frame_count, object_count, len(STATE_BITS)), np.nan, dtype=np.float32
+    )
     components = [np.zeros((frame_count, object_count), dtype=np.float32) for _ in range(5)]
     priors: list[RunnerPriors] = []
     for obj_idx in range(object_count):
@@ -103,7 +105,9 @@ def decode_framewise_biomechanics(
     frame_count, object_count = points.shape[:2]
     corrected = points.copy()
     state_path = np.zeros((frame_count, object_count), dtype=np.int8)
-    state_probability = np.zeros((frame_count, object_count, len(STATE_BITS)), dtype=np.float32)
+    state_probability = np.full(
+        (frame_count, object_count, len(STATE_BITS)), np.nan, dtype=np.float32
+    )
     components = [np.zeros((frame_count, object_count), dtype=np.float32) for _ in range(5)]
     priors: list[RunnerPriors] = []
     for obj_idx in range(object_count):
@@ -152,25 +156,30 @@ def decode_runner(
     for t in range(1, count):
         for previous in range(state_count):
             for current in range(state_count):
-                position_component[t, previous, current] = position_log_prior(
-                    poses[t - 1, previous], poses[t, current], scales[t], cfg
-                )
-                angle_component[t, previous, current] = angle_log_prior(
-                    poses[t - 1, previous], poses[t, current], cfg
-                )
-                bend_component[t, previous, current] = bend_continuity_log_prior(
-                    poses[t - 1, previous], poses[t, current], cfg
-                )
+                if cfg.position_weight:
+                    position_component[t, previous, current] = position_log_prior(
+                        poses[t - 1, previous], poses[t, current], scales[t], cfg
+                    )
+                if cfg.angle_weight:
+                    angle_component[t, previous, current] = angle_log_prior(
+                        poses[t - 1, previous], poses[t, current], cfg
+                    )
+                if cfg.bend_continuity_weight:
+                    bend_component[t, previous, current] = bend_continuity_log_prior(
+                        poses[t - 1, previous], poses[t, current], cfg
+                    )
                 transitions[t, previous, current] = (
                     position_component[t, previous, current]
                     + angle_component[t, previous, current]
                     + bend_component[t, previous, current]
                     + switch_log_prior(previous, current, cfg)
                 )
-    path, probability = decode_hmm(unary, transitions, cfg)
-    selected_probability = probability[np.arange(count), path]
-    uncertain_swap = (path != 0) & (selected_probability < cfg.posterior_swap_threshold)
-    path[uncertain_swap] = 0
+    viterbi_only = cfg.posterior_swap_threshold == 0
+    path, probability = decode_hmm(unary, transitions, cfg, compute_marginals=not viterbi_only)
+    if not viterbi_only:
+        selected_probability = probability[np.arange(count), path]
+        uncertain_swap = (path != 0) & (selected_probability < cfg.posterior_swap_threshold)
+        path[uncertain_swap] = 0
     selected_position = np.zeros(count, dtype=np.float32)
     selected_angle = np.zeros(count, dtype=np.float32)
     selected_bend = np.zeros(count, dtype=np.float32)
@@ -215,9 +224,10 @@ def decode_runner_framewise(
     log_probability = unary - logsumexp(unary, axis=1)[:, None]
     probability = np.exp(log_probability).astype(np.float32)
     path = np.argmax(unary, axis=1).astype(np.int8)
-    selected_probability = probability[np.arange(count), path]
-    uncertain_swap = (path != 0) & (selected_probability < cfg.posterior_swap_threshold)
-    path[uncertain_swap] = 0
+    if cfg.posterior_swap_threshold != 0:
+        selected_probability = probability[np.arange(count), path]
+        uncertain_swap = (path != 0) & (selected_probability < cfg.posterior_swap_threshold)
+        path[uncertain_swap] = 0
     zeros = np.zeros(count, dtype=np.float32)
     selected_direction = direction_component[np.arange(count), path].astype(np.float32)
     selected_limb = limb_component[np.arange(count), path].astype(np.float32)
@@ -247,9 +257,10 @@ def runner_unary_evidence(
     direction_component = np.zeros_like(unary)
     for t in range(count):
         for state in range(state_count):
-            limb_component[t, state] = limb_length_log_prior(
-                poses[t, state], scales[t], priors, cfg
-            )
+            if cfg.limb_length_weight:
+                limb_component[t, state] = limb_length_log_prior(
+                    poses[t, state], scales[t], priors, cfg
+                )
             direction_component[t, state] = bend_direction_log_prior(poses[t, state], priors, cfg)
             unary[t, state] = (
                 limb_component[t, state]
@@ -263,6 +274,8 @@ def decode_hmm(
     unary: np.ndarray,
     transitions: np.ndarray,
     cfg: dromia_config.TemporalBiomechanicsConfig,
+    *,
+    compute_marginals: bool = True,
 ) -> tuple[np.ndarray, np.ndarray]:
     count, state_count = unary.shape
     if count == 0:
@@ -290,6 +303,8 @@ def decode_hmm(
     for t in range(count - 2, -1, -1):
         path[t] = backpointer[t + 1, path[t + 1]]
 
+    if not compute_marginals:
+        return path, np.full((count, state_count), np.nan, dtype=np.float32)
     forward = np.empty_like(viterbi)
     forward[0] = log_initial + unary[0]
     for t in range(1, count):
@@ -363,18 +378,14 @@ def fit_runner_priors(
     cfg: dromia_config.TemporalBiomechanicsConfig,
 ) -> RunnerPriors:
     logs = [[] for _ in BONES]
-    bends = [[], []]
-    for t, pose in enumerate(points):
-        scale = max(float(scales[t]), 1.0)
-        for bone_idx, (a, b) in enumerate(BONES):
-            if np.isfinite(pose[[a, b]]).all():
-                length = float(np.linalg.norm(pose[a] - pose[b]) / scale)
-                if length > EPS:
-                    logs[bone_idx].append(np.log(length))
-        for side, triplet in enumerate(KNEE_TRIPLETS):
-            value = signed_bend(pose, triplet)
-            if np.isfinite(value) and abs(value) > 0.15:
-                bends[side].append(value)
+    if cfg.limb_length_weight:
+        for t, pose in enumerate(points):
+            scale = max(float(scales[t]), 1.0)
+            for bone_idx, (a, b) in enumerate(BONES):
+                if np.isfinite(pose[[a, b]]).all():
+                    length = float(np.linalg.norm(pose[a] - pose[b]) / scale)
+                    if length > EPS:
+                        logs[bone_idx].append(np.log(length))
     means = np.zeros(len(BONES), dtype=np.float32)
     sigmas = np.full(len(BONES), cfg.limb_log_sigma_min, dtype=np.float32)
     for idx, values in enumerate(logs):
@@ -385,11 +396,21 @@ def fit_runner_priors(
         mad = float(np.median(np.abs(array - median)))
         means[idx] = median
         sigmas[idx] = max(1.4826 * mad, cfg.limb_log_sigma_min)
+    return RunnerPriors(means, sigmas, _fit_bend_directions(points))
+
+
+def _fit_bend_directions(points: np.ndarray) -> np.ndarray:
+    bends = [[], []]
+    for pose in points:
+        for side, triplet in enumerate(KNEE_TRIPLETS):
+            value = signed_bend(pose, triplet)
+            if np.isfinite(value) and abs(value) > 0.15:
+                bends[side].append(value)
     direction = np.ones(2, dtype=np.float32)
     for side, values in enumerate(bends):
         if values:
             direction[side] = 1.0 if float(np.median(values)) >= 0.0 else -1.0
-    return RunnerPriors(means, sigmas, direction)
+    return direction
 
 
 def position_log_prior(
@@ -495,7 +516,9 @@ def flexion_angle(pose: np.ndarray, triplet: tuple[int, int, int]) -> float:
         return float("nan")
     thigh = pose[hip] - pose[knee]
     shank = pose[ankle] - pose[knee]
-    denominator = max(float(np.linalg.norm(thigh) * np.linalg.norm(shank)), EPS)
+    denominator = float(np.linalg.norm(thigh) * np.linalg.norm(shank))
+    if denominator <= EPS:
+        return float("nan")
     return float(np.arccos(np.clip(float(np.dot(thigh, shank)) / denominator, -1.0, 1.0)))
 
 
@@ -505,7 +528,9 @@ def signed_bend(pose: np.ndarray, triplet: tuple[int, int, int]) -> float:
         return float("nan")
     thigh = pose[hip] - pose[knee]
     shank = pose[ankle] - pose[knee]
-    denominator = max(float(np.linalg.norm(thigh) * np.linalg.norm(shank)), EPS)
+    denominator = float(np.linalg.norm(thigh) * np.linalg.norm(shank))
+    if denominator <= EPS:
+        return float("nan")
     return float((thigh[0] * shank[1] - thigh[1] * shank[0]) / denominator)
 
 
@@ -542,6 +567,8 @@ def diagnostics_payload(
         }
     return {
         "algorithm": "temporal_biomechanics_v1",
+        "marginals_computed": cfg.posterior_swap_threshold > 0,
+        "limb_length_prior_fitted": cfg.limb_length_weight > 0,
         "state_names": list(result.state_names),
         "config": cfg.model_dump(mode="json"),
         "runners": runners,

@@ -14,8 +14,10 @@ from datetime import datetime
 from pathlib import Path
 
 import numpy as np
+from scipy.special import entr
 
 from dromia import artifacts as dromia_artifacts
+from dromia import calibration as dromia_calibration
 from dromia import config as dromia_config
 from dromia import dto as dromia_dto
 from dromia import provenance as dromia_provenance
@@ -127,6 +129,7 @@ class PoseStageResult:
     posterior_xy: np.ndarray
     posterior_peak: np.ndarray
     posterior_entropy: np.ndarray
+    posterior_grid_hw: np.ndarray
     bboxes_xyxy: np.ndarray
     heatmap_alignment_error_px: np.ndarray
     heatmap_confidence: np.ndarray
@@ -179,8 +182,17 @@ def run(
         shutil.copy2(video, run_video)
 
     progress("segmentation", 0.05)
+    timing = dromia_timebase.inspect_video(
+        video,
+        None,
+        fps_override=config.gait_analysis.fps_override,
+        capture_fps_override=config.gait_analysis.capture_fps_override,
+    )
+    if not timing.decoded_frame_count:
+        raise ValueError("No decodable source frames")
     sam_cache = sam31_cache.ensure_sam_cache(
         video,
+        expected_frame_count=timing.decoded_frame_count,
         cfg=config,
         run_dir=run_dir,
     )
@@ -198,12 +210,8 @@ def run(
         for path in frame_paths
     ]
     frame_indices = [frame.frame_idx for frame in sam_frames]
-    timing = dromia_timebase.inspect_video(
-        video,
-        frame_indices,
-        fps_override=config.gait_analysis.fps_override,
-        capture_fps_override=config.gait_analysis.capture_fps_override,
-    )
+    if frame_indices != timing.frame_indices:
+        raise ValueError("Segmentation cache must cover every decoded source frame in order")
     fps = timing.source_fps
     portable_timing = timing.model_copy(
         update={"video_path": run_video.relative_to(run_dir).as_posix()}
@@ -229,7 +237,11 @@ def run(
         cfg=config,
         diagnostics=diagnostics,
     )
-    quality = posterior_quality(stage_result.posterior_peak, stage_result.posterior_entropy)
+    quality = (
+        grid_entropy_quality(stage_result.posterior_entropy, stage_result.posterior_grid_hw)
+        if config.auto_pose_repair.quality_measure == "grid_entropy"
+        else posterior_quality(stage_result.posterior_peak, stage_result.posterior_entropy)
+    )
 
     pose_npz = run_dir / "pose" / "pose_observations.npz"
     np.savez_compressed(
@@ -254,6 +266,9 @@ def run(
         posterior_keypoints_xy=stage_result.posterior_xy,
         posterior_peak_probability=stage_result.posterior_peak,
         posterior_entropy=stage_result.posterior_entropy,
+        posterior_grid_hw=stage_result.posterior_grid_hw,
+        repair_quality=quality,
+        quality_measure=config.auto_pose_repair.quality_measure,
     )
     temporal_result = stage_result.identity_result
     (
@@ -261,6 +276,7 @@ def run(
         pre_hmm_repair_result,
         post_hmm_repair_result,
         repair_tracker_warnings,
+        initial_flags,
         hmm_xy,
         temporal_xy,
     ) = run_repair_stage(
@@ -293,6 +309,8 @@ def run(
         pre_repair_selected_xy=hmm_xy,
         repaired_xy=temporal_xy,
         coordinate_source=coordinate_source,
+        repair_initial_flags=initial_flags,
+        repair_final_flags=repair_result.flagged,
         identity_state=temporal_result.state_path,
     )
 
@@ -355,9 +373,14 @@ def run(
             post_hmm_result=post_hmm_repair_result,
             tracker_warnings=repair_tracker_warnings,
         )
-    progress("gait_analysis", 0.72)
     progress("gait_analysis", 0.82)
+    calibration = dromia_calibration.load_ground_calibration(run_dir)
+    if calibration is not None and calibration.video_sha256 != timing.video_sha256:
+        calibration = calibration.model_copy(
+            update={"valid": False, "invalid_reason": "video_fingerprint_mismatch"}
+        )
     gait_payload = postprocess_gait_analysis.analyze_gait(
+        calibration=calibration,
         frame_indices=frame_indices,
         object_ids=object_ids,
         pose_xy=first_pass_xy,
@@ -474,8 +497,9 @@ def run_repair_stage(
     list[str],
     np.ndarray,
     np.ndarray,
+    np.ndarray,
 ]:
-    """Run the fixed R1 repair sequence after anatomical identity decoding."""
+    """Repair anatomically labelled poses, optionally with bounded tracking."""
 
     pre_hmm = postprocess_auto_pose_repair.unchanged_repair_result(pose_xy)
     hmm_xy = pose_xy.copy()
@@ -486,32 +510,34 @@ def run_repair_stage(
     flags, reasons = postprocess_auto_pose_repair.coalesce_incompatible_bilateral_intervals(
         hmm_xy, bboxes_xyxy, flags, reasons, cfg
     )
-    probe = postprocess_auto_pose_repair.repair_pose(
-        hmm_xy,
-        bboxes_xyxy,
-        None,
-        cfg,
-        allow_interpolation=False,
-        detected_flags=flags,
-        detected_reasons=reasons,
-    )
-    unresolved = probe.flagged & (probe.method == 0)
     tracker_xy = None
     tracker_visibility = None
     warnings: list[str] = []
-    if np.any(unresolved):
-        tracker_xy, tracker_visibility, warnings = (
-            postprocess_auto_pose_repair.run_bounded_cotracker(
-                video_path=video,
-                frame_indices=frame_indices,
-                object_ids=object_ids,
-                pose_xy=hmm_xy,
-                bboxes_xyxy=bboxes_xyxy,
-                unresolved=unresolved,
-                segments=probe.segments,
-                cfg=cfg,
-            )
+    if cfg.tracker_enabled and np.any(flags):
+        probe = postprocess_auto_pose_repair.repair_pose(
+            hmm_xy,
+            bboxes_xyxy,
+            None,
+            cfg,
+            allow_interpolation=False,
+            detected_flags=flags,
+            detected_reasons=reasons,
         )
+        flags, reasons = probe.flagged, probe.reasons
+        unresolved = flags & (probe.method == 0)
+        if np.any(unresolved):
+            tracker_xy, tracker_visibility, warnings = (
+                postprocess_auto_pose_repair.run_bounded_cotracker(
+                    video_path=video,
+                    frame_indices=frame_indices,
+                    object_ids=object_ids,
+                    pose_xy=hmm_xy,
+                    bboxes_xyxy=bboxes_xyxy,
+                    unresolved=unresolved,
+                    segments=probe.segments,
+                    cfg=cfg,
+                )
+            )
     post_hmm = postprocess_auto_pose_repair.repair_pose(
         hmm_xy,
         bboxes_xyxy,
@@ -519,16 +545,17 @@ def run_repair_stage(
         cfg,
         tracker_candidate_xy=tracker_xy,
         tracker_visibility=tracker_visibility,
-        detected_flags=probe.flagged,
-        detected_reasons=probe.reasons,
+        detected_flags=flags,
+        detected_reasons=reasons,
     )
     post_hmm.runtime_seconds = time.perf_counter() - started
+    initial_flags = post_hmm.flagged.copy()
     post_hmm = postprocess_auto_pose_repair.enforce_final_step_bound(post_hmm, bboxes_xyxy, cfg)
     repaired_xy = post_hmm.keypoints_xy
     merged = postprocess_auto_pose_repair.merge_repair_results(
         pre_hmm, post_hmm, original_xy=pose_xy
     )
-    return merged, pre_hmm, post_hmm, warnings, hmm_xy, repaired_xy
+    return merged, pre_hmm, post_hmm, warnings, initial_flags, hmm_xy, repaired_xy
 
 
 def set_random_seeds(seed: int) -> None:
@@ -565,6 +592,7 @@ def run_pose_stages(
     posterior_xy = np.full((*shape, 2), np.nan, dtype=np.float32)
     posterior_peak = np.zeros(shape, dtype=np.float32)
     posterior_entropy = np.zeros(shape, dtype=np.float32)
+    posterior_grid_hw = np.zeros((*shape[:-1], 2), dtype=np.int32)
     alignment_error = np.full(shape, np.nan, dtype=np.float32)
     bboxes = np.full((len(sam_frames), len(object_ids), 4), np.nan, dtype=np.float32)
     pose_runner = create_pose_runner(cfg.pose)
@@ -683,6 +711,7 @@ def run_pose_stages(
                 shoe_refinement_accepted[t, obj_idx] = accepted
                 posterior_peak[t, obj_idx] = peak
                 posterior_entropy[t, obj_idx] = entropy
+                posterior_grid_hw[t, obj_idx] = posterior_maps.shape[-2:]
                 heatmap_storage.save_compact_posterior(
                     posterior_dir
                     / f"frame_{observation.frame_idx:06d}_runner_{observation.obj_id:04d}.npz",
@@ -704,6 +733,7 @@ def run_pose_stages(
         posterior_xy=posterior_xy,
         posterior_peak=posterior_peak,
         posterior_entropy=posterior_entropy,
+        posterior_grid_hw=posterior_grid_hw,
         bboxes_xyxy=bboxes,
         heatmap_alignment_error_px=alignment_error,
         heatmap_confidence=heatmap_confidence,
@@ -750,14 +780,15 @@ def build_shoe_ankle_refinement(
         probability_maps,
         identity_state,
     )
-    posterior_maps = anatomical_maps.copy()
+    posterior_maps = anatomical_maps.copy() if cfg.shoe_refinement.enabled else anatomical_maps
     selected_global = np.asarray(canonical_xy, dtype=np.float32).copy()
     candidate_global = np.full_like(selected_global, np.nan)
     accepted = np.zeros(selected_global.shape[0], dtype=bool)
     exact_pmpose = uses_exact_pmpose_registration(observation)
     canonical_local = crop.points_global_to_local(selected_global)
     height = max(float(runner.bbox_xyxy[3] - runner.bbox_xyxy[1]), 1.0)
-    for joint_id, side in ((15, "left"), (16, "right")):
+    ankle_sides = ((15, "left"), (16, "right")) if cfg.shoe_refinement.enabled else ()
+    for joint_id, side in ankle_sides:
         assignment = assignments.get((observation.frame_idx, observation.obj_id, side))
         likelihood = anatomical_maps[joint_id]
         if (
@@ -813,7 +844,7 @@ def build_shoe_ankle_refinement(
                 joint_ids=np.asarray([joint_id], dtype=np.int32),
                 peak_ratios=ratios,
             )
-    _decoded, peak, entropy = posterior_probability.decode_maps(posterior_maps)
+    peak, entropy = posterior_statistics(posterior_maps, cfg.auto_pose_repair.quality_measure)
     return (
         posterior_maps,
         selected_global,
@@ -929,7 +960,9 @@ def select_real_runner_ids(
     decisions: list[dromia_dto.RunnerTrackDecision] = []
     for obj_id, detections in sorted(tracks.items()):
         ordered = sorted(detections, key=lambda item: item.frame_idx)
-        centers = np.asarray([mask_or_bbox_center_x(item) for item in ordered], dtype=np.float32)
+        centers = np.asarray(
+            [mask_or_bbox_center_x(item) for item in (ordered[0], ordered[-1])], dtype=np.float32
+        )
         mean_score = float(np.mean([item.score for item in ordered]))
         displacement_px = float(centers[-1] - centers[0]) if len(centers) else 0.0
         displacement_fraction = abs(displacement_px) / max(float(frame_width), 1.0)
@@ -1036,6 +1069,33 @@ def crop_full_mask(mask: np.ndarray, crop_xyxy: np.ndarray) -> np.ndarray:
     return (np.asarray(mask) > 0).astype(np.uint8)[y0:y1, x0:x1]
 
 
+def posterior_statistics(maps: np.ndarray, measure: str) -> tuple[np.ndarray, np.ndarray]:
+    """Summarize registered maps without decoding unused coordinates."""
+    normalized = heatmap_probability.normalize_maps(maps)
+    peak = normalized.max(axis=(-2, -1))
+    if measure == "grid_entropy":
+        entropy = entr(normalized).sum(axis=(-2, -1), dtype=np.float64)
+    else:
+        clipped = np.clip(normalized, posterior_probability.EPS, 1.0)
+        entropy = -(clipped * np.log(clipped)).sum(axis=(-2, -1))
+    return peak, entropy
+
+
+def grid_entropy_quality(entropy: np.ndarray, grid_hw: np.ndarray) -> np.ndarray:
+    """Concentration on the actual registered grid. Missing maps carry no evidence."""
+    counts = np.prod(grid_hw, axis=-1, dtype=np.float64)[..., None]
+    if counts.shape[:-1] != entropy.shape[:-1] or grid_hw.shape[-1] != 2:
+        raise ValueError("grid_hw must contain a (height, width) per pose")
+    valid = (counts > 1) & np.isfinite(entropy)
+    scaled = np.divide(
+        entropy,
+        np.log(np.maximum(counts, 2)),
+        out=np.full_like(entropy, np.nan, dtype=float),
+        where=valid,
+    )
+    return np.clip(1.0 - scaled, 0.0, 1.0).astype(np.float32)
+
+
 def posterior_quality(peak: np.ndarray, entropy: np.ndarray) -> np.ndarray:
     if peak.size == 0:
         return np.zeros_like(peak, dtype=np.float32)
@@ -1047,10 +1107,9 @@ def posterior_quality(peak: np.ndarray, entropy: np.ndarray) -> np.ndarray:
 
 def mask_or_bbox_center_x(detection: dromia_dto.SamDetection) -> float:
     bbox = np.asarray(detection.bbox_xyxy, dtype=np.float32)
-    if not isinstance(detection.mask, sam31_cache.LazyNpzMask):
-        _ys, xs = np.where(np.asarray(detection.mask) > 0)
-        if len(xs):
-            return float(xs.mean())
+    _ys, xs = np.where(np.asarray(detection.mask) > 0)
+    if len(xs):
+        return float(xs.mean())
     return float((bbox[0] + bbox[2]) * 0.5)
 
 
@@ -1086,9 +1145,7 @@ def relative_artifacts(artifacts: dict[str, str], run_dir: Path) -> dict[str, st
 
 
 def write_manifest_and_readme(manifest: dromia_dto.RunManifestV1, run_dir: Path) -> None:
-    dromia_artifacts.atomic_write_json(
-        run_dir / "manifest.json", manifest.model_dump(mode="json")
-    )
+    dromia_artifacts.atomic_write_json(run_dir / "manifest.json", manifest.model_dump(mode="json"))
     lines = [
         "# DromIA Run",
         "",
