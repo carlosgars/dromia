@@ -1,0 +1,80 @@
+% Every number that depends on data not yet collected or analysed lives here.
+% Replace \ph{...} with the value, for example \newcommand{\nTestRunners}{31 runners}.
+% Fill these from ONE frozen version of the software. Never enter a target from PLAN.md.
+
+% --- Recording and ethics -------------------------------------------------
+\newcommand{\devRace}{\ph{race and year, check capture records}}
+\newcommand{\testRace}{\ph{race(s) and year(s)}}
+\newcommand{\testCamera}{\ph{camera, resolution, distance, height}}
+\newcommand{\ethicsStatement}{\ph{committee, reference number, approval or waiver, consent position}}
+
+% --- Test sample ----------------------------------------------------------
+\newcommand{\nTestRunners}{\ph{N}}
+\newcommand{\nTestVideos}{\ph{N}}
+\newcommand{\nTestContacts}{\ph{N}}
+\newcommand{\nTestReadable}{\ph{N readable}}
+\newcommand{\nTestClear}{\ph{n clear}}
+\newcommand{\nTestPartial}{\ph{n partial}}
+\newcommand{\nTestHidden}{\ph{n hidden}}
+\newcommand{\nTestRFS}{\ph{n rearfoot}}
+\newcommand{\nTestMFS}{\ph{n midfoot}}
+\newcommand{\nTestFFS}{\ph{n forefoot}}
+
+% --- Decisions to lock before the test ------------------------------------
+\newcommand{\onsetFrames}{\ph{K}}
+\newcommand{\marginMs}{\ph{margin}}
+\newcommand{\adjudicateFrames}{\ph{F}}
+\newcommand{\softwareVersion}{\ph{release tag and DOI}}
+
+% --- Reader agreement -----------------------------------------------------
+\newcommand{\readerMAE}{\ph{MAE}}
+\newcommand{\readerBias}{\ph{bias}}
+\newcommand{\readerLoA}{\ph{lower, upper}}
+
+% --- Table 2. Suffixes: S shoe outline, B earlier onset,
+%              U no side correction, K keypoints only -----------------------
+\newcommand{\covS}{\ph{n/N, \%}}
+\newcommand{\covB}{\ph{n/N, \%}}
+\newcommand{\covU}{\ph{n/N, \%}}
+\newcommand{\covK}{\ph{n/N, \%}}
+\newcommand{\extS}{\ph{n}}
+\newcommand{\extB}{\ph{n}}
+\newcommand{\extU}{\ph{n}}
+\newcommand{\extK}{\ph{n}}
+\newcommand{\biasS}{\ph{bias, CI}}
+\newcommand{\biasB}{\ph{bias, CI}}
+\newcommand{\biasU}{\ph{bias, CI}}
+\newcommand{\biasK}{\ph{bias, CI}}
+\newcommand{\loaS}{\ph{lower, upper}}
+\newcommand{\loaB}{\ph{lower, upper}}
+\newcommand{\loaU}{\ph{lower, upper}}
+\newcommand{\loaK}{\ph{lower, upper}}
+\newcommand{\maeS}{\ph{MAE, CI}}
+\newcommand{\maeB}{\ph{MAE, CI}}
+\newcommand{\maeU}{\ph{MAE, CI}}
+\newcommand{\maeK}{\ph{MAE, CI}}
+
+% --- Paired, occlusion and foot-strike results ----------------------------
+\newcommand{\nShared}{\ph{n shared}}
+\newcommand{\pairedDiff}{\ph{difference, CI}}
+\newcommand{\firstBias}{\ph{bias}}
+\newcommand{\lastBias}{\ph{bias}}
+\newcommand{\maeClear}{\ph{MAE}}
+\newcommand{\maePartial}{\ph{MAE}}
+\newcommand{\covClear}{\ph{\%}}
+\newcommand{\covPartial}{\ph{\%}}
+\newcommand{\falseHiddenS}{\ph{n/N, \%}}
+\newcommand{\falseHiddenK}{\ph{n/N, \%}}
+\newcommand{\strikeAgree}{\ph{n/N, \%}}
+\newcommand{\strikeRFS}{\ph{n/N}}
+\newcommand{\strikeMFS}{\ph{n/N}}
+\newcommand{\strikeReaders}{\ph{n/N, \%}}
+
+% --- Development sample: real archived values, not placeholders -----------
+% Source: docs/journal-review/dromia-replay-results.txt, live layout.
+% S is the journal profile, B is R1. Both predate the occlusion fix and the
+% final onset rule. Regenerate after freezing, then remove \prov.
+\newcommand{\devMatched}{\prov{54}}
+\newcommand{\devComplete}{\prov{51}}
+\newcommand{\devMAEB}{\prov{16.8}}
+\newcommand{\devMAES}{\prov{12.4}}

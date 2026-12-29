@@ -1,0 +1,227 @@
+% Target: Sports Engineering (Springer), Methodology article.
+% Limits to recheck before submission: main text < 3000 words, <= 5 figures and tables.
+% Plain article class so that it builds anywhere. Move to the Springer template at the end.
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage{amsmath,booktabs,graphicx,xcolor,tabularx,tikz,caption}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[hidelinks]{hyperref}
+\usetikzlibrary{arrows.meta,positioning}
+\setlength{\emergencystretch}{2em}
+
+% Red = missing. Blue = real development value to regenerate. None may remain at submission.
+\newcommand{\ph}[1]{\textcolor{red!75!black}{[#1]}}
+\newcommand{\prov}[1]{\textcolor{blue!70!black}{#1}}
+% Two wordings, chosen by the result: {if supported}{if not supported}
+\newcommand{\either}[2]{\textcolor{red!75!black}{[IF SUPPORTED:} #1 \textcolor{red!75!black}{/ IF NOT:} #2\textcolor{red!75!black}{]}}
+\newcommand{\figph}[2]{\fbox{\parbox[c][#1][c]{0.94\linewidth}{\centering\textcolor{red!75!black}{#2}}}}
+\input{values}
+
+\title{Measuring ground contact time from side-view video of runners in crowded races using shoe outlines}
+\author{\ph{Authors, affiliations, ORCID, corresponding author}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent Ground contact time is usually measured with laboratory equipment or by reading video frame by frame. Races offer footage of athletes at competitive effort, but nearby runners often hide the feet. We present a method that measures contact time from a single side-view camera by locating the outline of each shoe relative to a locally estimated ground height. It withholds a duration when the video does not show the start or end of contact. Settings were fixed using 14 runners and then tested once on \nTestRunners{} other runners recorded at 240 frames per second. Two readers who did not see the automatic results annotated \nTestContacts{} contacts. The method returned a duration for \covS{} of the contacts that the readers could time. The mean difference from the readers was \biasS{}~ms, with 95\% limits of agreement of \loaS{}~ms. The mean absolute difference was \maeS{}~ms, compared with \readerMAE{}~ms between readers. Using shoe outlines instead of body keypoints changed the absolute difference by \pairedDiff{}~ms. When the readers judged an endpoint to be hidden, the method still reported a duration in \falseHiddenS{} of cases. \either{Shoe outlines allow contact time to be measured in crowded race footage when hidden endpoints are withheld.}{These results define when contact time can and cannot be read from crowded race footage.}
+
+\medskip\noindent\textbf{Keywords:} running biomechanics, markerless motion analysis, event detection, segmentation, occlusion, measurement agreement
+\end{abstract}
+
+\section{Introduction}
+
+Ground contact time describes how long a runner's foot stays on the ground in each step. Laboratory systems and wearable sensors can measure it, but both restrict where and whom we can measure \cite{mason2023wearables}. Video needs no contact with the athlete and is already used to describe running technique outside the laboratory \cite{souza2016videorunning}. In a race, it can capture athletes at competitive effort.
+
+Reading contact from race video is difficult for two reasons. First, the event is short. At 240 frames per second one frame lasts 4.2~ms, so an error of a few frames is a visible fraction of the contact. Second, runners overlap. In footage of the Tokyo Olympic marathon, runners hiding one another limited which athletes could be analysed by hand \cite{gamezpaya2023footstrikecadence}.
+
+Automatic methods have mostly been tested where the athlete is clearly visible. Evans et al. located the foot contacts of sprinters in video \cite{evans2018footcontact,evans2021footcontact}. Young et al. estimated contact time on a treadmill from body keypoints \cite{young2023iotrunning}. Learned sequence models can also detect gait events \cite{mundt2024determination}, and errors in event timing carry into the variables derived from them \cite{mundt2024automating2d}. Keypoints mark joints, however, and contact happens at the sole. A segmentation mask outlines the shoe itself, and current models can produce one for each runner in a group \cite{carion2026sam3}.
+
+A second problem receives less attention. When a foot is hidden at the start or end of contact, an automatic method can still return a plausible number. For a measurement tool, knowing when to withhold a value matters as much as the error of the values it reports.
+
+We ask how closely contact times derived from shoe outlines agree with frame-by-frame readings in crowded race footage. We then test whether outlines improve on keypoints alone, how partial occlusion affects the error, and whether the method withholds a value when an endpoint cannot be seen. Foot strike pattern is a secondary outcome.
+
+\section{Methods}
+
+\subsection{Recordings and participants}
+
+The development sample contains 14 runners filmed at \devRace{} with a GoPro HERO9 camera (1920\,$\times$\,1080 pixels, 240 frames per second). It provided 58 annotated contacts and was used for every design decision. The test sample contains \nTestRunners{} runners in \nTestVideos{} videos recorded at \testRace{} with \testCamera{}. No test runner appears in the development sample. Table~\ref{tab:samples} describes both. Ethical approval: \ethicsStatement{}.
+
+We chose the size of the test sample for the precision of the mean difference, treating the runner as the independent unit. \ph{Add the calculation, using the variation between runners measured in development.}
+
+\begin{table}[t]
+\centering
+\caption{Development and test samples. A contact is hidden when the readers could not time at least one endpoint.}
+\label{tab:samples}
+\small
+\begin{tabularx}{\linewidth}{@{}Xll@{}}
+\toprule
+ & Development & Test \\
+\midrule
+Runners & 14 & \nTestRunners \\
+Annotated contacts & 58 & \nTestContacts \\
+Clear / partial / hidden & \ph{re-annotate} & \nTestClear{} / \nTestPartial{} / \nTestHidden \\
+Rearfoot / midfoot / forefoot & 26 / 32 / 0 & \nTestRFS{} / \nTestMFS{} / \nTestFFS \\
+Readers & 1, not a specialist & 2, trained and independent \\
+Used to choose settings & Yes & No \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{From video to shoe outlines}
+
+Figure~\ref{fig:method} summarises the method. SAM~3.1 segments every runner and shoe in each frame \cite{carion2026sam3,meta2026sam31}. Detections are linked over time by the overlap of their bounding boxes. PMPose estimates body keypoints for each runner, using the runner's mask to reduce interference from neighbours \cite{purkrabek2026bboxmaskposev2,purkrabek2025bboxmaskpose}.
+
+Pose has two roles here. The movement of the hips gives the direction of travel, and the ankles show which shoe is left and which is right. Pose models sometimes exchange the legs as they cross. We correct this with a sequence model that chooses, for each frame, whether to swap the knees, the ankles, both or neither. It favours smooth movement and a consistent direction of knee bend. The correction relabels points without moving them.
+
+Each shoe track is assigned to the runner whose mask it overlaps most, and then to the nearer ankle. An assignment needs at least three supporting frames and a clear margin over the alternative. Otherwise the track stays unassigned. The supplement lists all settings.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[node distance=5mm and 5mm, every node/.style={font=\small},
+ b/.style={draw,rounded corners=2pt,align=center,minimum height=10mm,text width=27mm},
+ a/.style={-{Stealth[length=2mm]}}]
+\node[b](v){Side-view video, 240 frames/s};
+\node[b,right=of v](s){Runner and shoe masks};
+\node[b,right=of s](o){Shoe outline by runner and side};
+\node[b,right=of o](g){Local ground height};
+\node[b,below=of s](p){Keypoints with side correction};
+\node[b,below=of g](c){Contact: yes, no or unknown};
+\node[b,below=of c](t){Contact time, or withheld};
+\draw[a](v)--(s);
+\draw[a](s)--(o);
+\draw[a](o)--(g);
+\draw[a](s)--(p);
+\draw[a](p)-|(o);
+\draw[a](g)--(c);
+\draw[a](c)--(t);
+\end{tikzpicture}
+
+\medskip
+\figph{32mm}{Panel (b), image sequence: first contact, last contact and an endpoint hidden by another runner.\\Draw the shoe outline and ground height. Obtain image permission.}
+\caption{Measurement of contact time. (a) Processing steps. (b) Example outlines at the first and last contact frames and at a hidden endpoint.}
+\label{fig:method}
+\end{figure}
+
+\subsection{Ground height and contact}
+
+The road is not level in the image, and each runner follows a different line across it. We therefore estimate the ground separately for each shoe. The lowest points of the shoe's path over successive stances serve as anchors. Ground height $g$ is interpolated linearly between anchors. Beyond them it continues with a slope shared by both shoes of that runner and limited to $2^\circ$.
+
+Image height $y$ increases downwards. Let $y_{\max}$ be the lowest point of the outline, $h$ the height of the runner's bounding box, and $d=g-y_{\max}$ the clearance. A shoe is on the ground when enough of its outline (at least 4\%) lies close to $g$ and
+\begin{equation}
+d\le\max(0.002h,\,0.5\ \text{px}).
+\end{equation}
+A wider limit, $\max(0.01h,\,3\ \text{px})$, applies when at least 15\% of the outline is close to the ground and lies under the heel or the forefoot, because the shoe is then tilted. Points slightly below $g$ are tolerated. A frame without a usable outline is \emph{unknown}. It is never treated as absence of contact.
+
+Gaps of up to 0.10~s between contact frames are closed, which removes flicker in the mask. Fragments separated by less than one possible stride are joined if the other foot does not land between them, and contacts shorter than 0.04~s are removed. Contact begins at the first frame that starts \onsetFrames{} consecutive frames of direct support. It ends when the lower edge of the shoe starts a sustained rise.
+
+\subsection{Withholding a measurement}
+
+A duration requires both endpoints. An endpoint is accepted when the neighbouring frames show the shoe off the ground. If the view is lost soon after an apparent landing or takeoff, the shoe must first have cleared the wider limit or shown a sustained rise. Otherwise a one-pixel change in the mask beside an occlusion could pass for an event. When this evidence is missing, the endpoint is marked as unknown and no duration is given.
+
+With first and last contact frames $n_1$ and $n_2$ and frame rate $f$, contact time in milliseconds is
+\begin{equation}
+T=1000\,(n_2-n_1+1)/f .
+\end{equation}
+
+Foot strike is classified at first contact. We take the mean horizontal position of the lowest 1.5 pixels of the outline, scaled from heel (0) to toe (1). Values up to 0.34 are rearfoot, values from 0.66 are forefoot, and the rest are midfoot.
+
+\subsection{Reference readings}
+
+Two trained readers annotated every visible stance independently and without seeing automatic results. For each contact they recorded the side, the first and last frames in which the shoe touched the ground, the strike pattern and the visibility. A contact was \emph{clear} if the shoe was fully visible at both endpoints, \emph{partial} if it was partly covered but both endpoints could be read, and \emph{hidden} if at least one could not. Readers also marked the intervals they had inspected without finding a contact, so that false detections could be counted. The reference was the mean of the two readings. A third reader resolved differences above \adjudicateFrames{} frames.
+
+\subsection{Comparisons and analysis}
+
+We compared four configurations on the same videos (Table~\ref{tab:results}). The \emph{shoe outline} method is described above. \emph{Earlier onset} moves first contact back towards the shoe's approach to the ground, as in our initial design. \emph{No side correction} uses the original left and right labels. \emph{Keypoints only} detects contact from the ankle trajectory, without shoe masks \ph{define during development; consider adapting the kinematic method of Milner and Paquette \cite{milner2015footcontact}}. All settings, including those of the keypoint method, were fixed on the development sample (\softwareVersion{}) before the test videos were processed.
+
+Automatic and reference contacts were paired in time order within each runner and side, with at most 250~ms between first contacts. This window only identifies the same step. It is not a tolerance for accuracy. Coverage is the share of readable contacts that received a duration. Unpaired detections in inspected intervals are extra contacts.
+
+The primary outcome was the signed difference in contact time, automatic minus reference. We report its mean and the 95\% limits of agreement for repeated measurements on the same person \cite{bland2007agreement}, together with the mean absolute difference. The main comparison was the paired change in absolute difference between the outline and keypoint methods, on contacts measured by both. Confidence intervals come from resampling runners with all their contacts. Before the test, we set \marginMs{}~ms as the largest bias acceptable in practice \ph{justify with the biomechanics team}.
+
+\section{Results}
+
+\subsection{Reader agreement and coverage}
+
+The readers could time both endpoints in \nTestReadable{} of \nTestContacts{} contacts. Their contact times differed by \readerBias{}~ms on average (limits of agreement \readerLoA{}~ms), with a mean absolute difference of \readerMAE{}~ms. The shoe outline method returned a duration for \covS{} of the readable contacts and produced \extS{} extra contacts.
+
+\subsection{Agreement in contact time}
+
+Table~\ref{tab:results} gives the results for each configuration and Fig.~\ref{fig:agreement} shows the individual contacts. The mean difference for the shoe outline method was \biasS{}~ms, which was \ph{within/outside} the margin of \marginMs{}~ms. On average, first contact differed from the readers by \firstBias{}~ms and last contact by \lastBias{}~ms.
+
+On the \nShared{} contacts measured by both methods, using the shoe outline instead of keypoints changed the absolute difference by \pairedDiff{}~ms. Moving first contact earlier gave a bias of \biasB{}~ms. Without side correction, coverage was \covU{} and the mean absolute difference was \maeU{}~ms.
+
+For context, the outline method paired \devMatched{} of the 58 development contacts and gave a duration for \devComplete{}. Its mean absolute difference was \devMAES{}~ms, compared with \devMAEB{}~ms for the initial design. These values guided the method and are not evidence of accuracy.
+
+\begin{table}[t]
+\centering
+\caption{Agreement with the readers on the test sample. Differences are automatic minus reference, in milliseconds. CI: 95\% confidence interval from resampling runners.}
+\label{tab:results}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\linewidth}{@{}Xlllll@{}}
+\toprule
+Configuration & Coverage & Extra & Bias & Limits & Mean absolute \\
+\midrule
+Shoe outline & \covS & \extS & \biasS & \loaS & \maeS \\
+Earlier onset & \covB & \extB & \biasB & \loaB & \maeB \\
+No side correction & \covU & \extU & \biasU & \loaU & \maeU \\
+Keypoints only & \covK & \extK & \biasK & \loaK & \maeK \\
+\midrule
+Between readers & -- & -- & \readerBias & \readerLoA & \readerMAE \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\figph{50mm}{Difference against mean contact time, one point per contact, coloured by runner.\\Show the bias, limits of agreement, acceptable margin and largest error.}
+\caption{Agreement between the shoe outline method and the readers on the test sample.}
+\label{fig:agreement}
+\end{figure}
+
+\subsection{Effect of occlusion}
+
+Coverage was \covClear{} for clear contacts and \covPartial{} for partial contacts. The corresponding mean absolute differences were \maeClear{} and \maePartial{}~ms (Fig.~\ref{fig:occlusion}). For hidden contacts a duration should be withheld. The outline method still reported one in \falseHiddenS{} of them and the keypoint method in \falseHiddenK{}.
+
+\begin{figure}[t]
+\centering
+\figph{50mm}{Left: absolute difference for clear and partial contacts, outline and keypoint methods.\\Right: share measured, missed and withheld for clear, partial and hidden contacts.}
+\caption{Error and coverage by visibility of the foot.}
+\label{fig:occlusion}
+\end{figure}
+
+\subsection{Foot strike}
+
+Automatic and reference classes agreed for \strikeAgree{} of contacts, counting unclassified contacts as disagreements. Agreement was \strikeRFS{} for rearfoot and \strikeMFS{} for midfoot strikes. The readers agreed with each other on \strikeReaders{}. \ph{Report forefoot only if the test sample contains enough examples.}
+
+\section{Discussion}
+
+This study tested whether ground contact time can be measured in race footage where runners hide one another. \either{Contact times from shoe outlines agreed with frame-by-frame readings to within the margin set in advance, on runners who played no part in development.}{Contact times from shoe outlines did not meet the margin set in advance. The size and direction of the error show what must improve before the method can be used.}
+
+\either{Shoe outlines gave smaller errors than keypoints. This is consistent with where contact happens: a keypoint marks the ankle, which keeps moving while the sole is on the ground, and the outline shows the sole.}{Shoe outlines did not reduce the error relative to keypoints. Small errors at the edge of the mask may matter as much as the distance between the ankle and the sole.} Side correction affects contact time only through the assignment of shoes, so its contribution here should not be read as a general measure of pose accuracy.
+
+The start of contact was harder to define than its end in the development sample. As the shoe approaches the road, a few pixels separate a foot about to land from one that has landed. A rule that anticipates the landing lengthens the contact, while a strict rule can respond late when the mask flickers. \ph{State which endpoint dominated the test error.} The same choice affects foot strike, because it determines the frame in which the shoe is examined.
+
+Occlusion affects both the error and the number of steps that can be measured. Reporting only the error would favour a method that skips difficult contacts, and reporting only coverage would favour one that guesses. \either{The method withheld most durations when the readers could not see an endpoint, so an analyst can treat a missing value as a sign of poor visibility.}{The method still reported durations when the readers could not see an endpoint, so an analyst should check visibility before using its values.}
+
+The difference between readers limits what this comparison can show. An automatic error close to \readerMAE{}~ms cannot be separated from uncertainty in the reference. For an athlete or coach, the relevant question is whether the change of interest is larger than the limits of agreement. \ph{Compare with a published difference in contact time, such as between speeds or with fatigue.}
+
+The study has limitations. The readers and the method used the same images, so agreement does not establish accuracy against ground reaction force. \ph{Revise if a force-plate subset is added.} All footage was recorded from the side at 240 frames per second, and several thresholds depend on image scale. Performance at lower frame rates or from other camera positions is unknown. Contacts from one runner are not independent, which is why uncertainty was estimated over runners. Finally, we used segmentation and pose models trained by others and did not adapt them to running.
+
+\section{Conclusion}
+
+Ground contact time can be estimated from a single side-view camera by comparing the outline of each shoe with a local ground height. On \nTestRunners{} runners not used in development, the mean difference from trained readers was \biasS{}~ms and the method measured \covS{} of the readable contacts. \either{The results for partly covered steps support its use in crowded races when hidden endpoints are withheld.}{Its use in crowded races should be limited to steps in which the foot is clearly visible.}
+
+\section*{Declarations}
+\noindent\textbf{Ethics approval and consent.} \ethicsStatement{} \ph{Include consent or a justified exemption for published images.}\\
+\textbf{Data availability.} \ph{Share contact annotations, automatic events and analysis code. State why video cannot be shared.}\\
+\textbf{Code availability.} \softwareVersion{} \ph{Add licence.}\\
+\textbf{Funding.} \ph{Statement.}\\
+\textbf{Competing interests.} \ph{Statement.}\\
+\textbf{Author contributions.} \ph{Statement.}\\
+\textbf{Use of AI tools.} \ph{Describe use in software development and writing, following the journal's current policy.}
+
+\bibliographystyle{unsrtnat}
+\bibliography{references}
+\end{document}
