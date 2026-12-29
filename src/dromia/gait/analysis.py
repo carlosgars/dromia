@@ -934,6 +934,11 @@ def assign_local_step_grounds(
     return all_anchors
 
 
+def contact_gap_frames(cfg: dromia_config.GaitAnalysisConfig, fps: float) -> int:
+    """Longest evidence gap that may still belong to one stance."""
+    return max(cfg.max_contact_gap_frames, round(cfg.max_contact_gap_seconds * fps))
+
+
 def stabilize_contacts(
     frames: list[ShoeFrame],
     cfg: dromia_config.GaitAnalysisConfig,
@@ -941,10 +946,7 @@ def stabilize_contacts(
     fps: float = 30.0,
 ) -> None:
     """Close tiny missing-mask gaps and remove sub-physiological contact blips."""
-    max_gap = max(
-        cfg.max_contact_gap_frames,
-        round(cfg.max_contact_gap_seconds * fps),
-    )
+    max_gap = contact_gap_frames(cfg, fps)
     min_contact = max(
         cfg.min_contact_frames,
         round(cfg.min_contact_seconds * fps),
@@ -1052,10 +1054,17 @@ def refine_contacts_from_shoe_kinematics(
     search_frames = max(1, round(cfg.contact_refine_window_seconds * fps))
     minimum_contact_frames = max(1, round(cfg.min_event_contact_seconds * fps))
     persistence_frames = cfg.contact_refine_persistence_frames
+    # Absent rows make separate stances adjacent in the list. Only a gap that could be
+    # bridged may stay inside one stance; otherwise trimming one would erase the next.
+    max_gap = contact_gap_frames(cfg, fps) if cfg.gap_policy == "historical" else 0
 
     for track in tracks.values():
         ordered = sorted(track, key=lambda item: item.frame_idx)
-        intervals = boolean_intervals([item.contact is True for item in ordered])
+        intervals = split_at_frame_gaps(
+            boolean_intervals([item.contact is True for item in ordered]),
+            np.asarray([item.frame_idx for item in ordered]),
+            max_gap,
+        )
         heights = [
             float(item.bbox_height)
             for item in ordered
@@ -1184,6 +1193,45 @@ def stabilize_foot_axes(frames: list[ShoeFrame], cfg: dromia_config.GaitAnalysis
             item.foot_axis_quality = quality
 
 
+def endpoint_observed(
+    frames: np.ndarray,
+    observations: list[ShoeFrame | None],
+    boundary: int,
+    step: int,
+    cfg: dromia_config.GaitAnalysisConfig,
+    max_gap: int,
+) -> bool:
+    """Check that the footage beside a contact boundary shows the shoe off the ground.
+
+    Pixel-level mask jitter can read as non-contact during stance. Between two contacts
+    it is bridged, but not when the evidence stops first. A short non-contact run that
+    ends in missing evidence therefore counts only if the shoe leaves the wide contact
+    band or the takeoff has a sustained lift. Otherwise the endpoint stays censored.
+    Without a clearance measurement the non-contact label is taken as given.
+    """
+    run = 0
+    index = boundary + step
+    while 0 <= index < len(frames) and frames[index] - frames[index - step] == step:
+        item = observations[index]
+        if item is None or not item.mask_observed or item.contact is None:
+            break
+        if item.contact:
+            return run > 0
+        run += 1
+        height = item.bbox_height or 0.0
+        band = max(
+            cfg.min_extremity_contact_tolerance_px,
+            cfg.extremity_contact_tolerance_bbox_fraction * height,
+        )
+        separated = item.contact_source == "kinematic_refinement" or (
+            item.clearance_px is None or item.clearance_px > band
+        )
+        if separated or run > max_gap:
+            return True
+        index += step
+    return False
+
+
 def build_contact_events(
     runner_id: int,
     frames: np.ndarray,
@@ -1195,34 +1243,18 @@ def build_contact_events(
     cfg: dromia_config.GaitAnalysisConfig,
 ) -> list[ContactEvent]:
     events: list[ContactEvent] = []
+    max_gap = contact_gap_frames(cfg, timing.real_world_fps or timing.source_fps)
     for side in SIDES:
         observations = [lookup.get((int(frame), runner_id, side)) for frame in frames]
         states = [None if item is None else item.contact for item in observations]
         contacts = [state is True for state in states]
         # A dropped source frame is an unknown boundary even if both sampled masks touch.
-        intervals = []
-        for start, end in boolean_intervals(contacts):
-            for split in np.flatnonzero(np.diff(frames[start : end + 1]) != 1) + start:
-                intervals.append((start, int(split)))
-                start = int(split) + 1
-            intervals.append((start, end))
+        intervals = split_at_frame_gaps(boolean_intervals(contacts), frames, 0)
         for event_idx, (start, end) in enumerate(intervals):
             landing = observations[start]
             assert landing is not None
-            landing_observed = (
-                start > 0
-                and int(frames[start]) == int(frames[start - 1]) + 1
-                and observations[start - 1] is not None
-                and observations[start - 1].mask_observed is True
-                and states[start - 1] is False
-            )
-            takeoff_observed = (
-                end < len(frames) - 1
-                and int(frames[end + 1]) == int(frames[end]) + 1
-                and observations[end + 1] is not None
-                and observations[end + 1].mask_observed is True
-                and states[end + 1] is False
-            )
+            landing_observed = endpoint_observed(frames, observations, start, -1, cfg, max_gap)
+            takeoff_observed = endpoint_observed(frames, observations, end, 1, cfg, max_gap)
             position, fraction, region = (
                 strike_region(landing, direction, cfg)
                 if landing_observed
@@ -1633,6 +1665,19 @@ def boolean_intervals(values: list[bool]) -> list[tuple[int, int]]:
         elif not value and start is not None:
             output.append((start, i - 1))
             start = None
+    return output
+
+
+def split_at_frame_gaps(
+    intervals: list[tuple[int, int]], frames: np.ndarray, max_gap: int
+) -> list[tuple[int, int]]:
+    """Split index intervals wherever more than max_gap source frames are absent."""
+    output = []
+    for start, end in intervals:
+        for split in np.flatnonzero(np.diff(frames[start : end + 1]) > max_gap + 1) + start:
+            output.append((start, int(split)))
+            start = int(split) + 1
+        output.append((start, end))
     return output
 
 

@@ -30,6 +30,14 @@ The CLI writes the effective settings to `config.json`. Reviewed gait analysis r
 settings again. The posterior archive records grid dimensions, the quality rule and its scores.
 Use separate run directories for method comparisons.
 
+## Contact endpoints beside missing footage
+
+All profiles treat stances separated by an unbridgeable gap as separate when trimming takeoff.
+A short non-contact run that ends where the footage or shoe evidence stops confirms a landing
+or takeoff only if the shoe clears the extremity contact band or shows a sustained lift.
+Otherwise the endpoint is censored and no duration is reported. This can lower the number of
+complete contacts relative to the archived replays, which predate the rule.
+
 ## Historical development evidence
 
 - [Mathematical assessment](journal-review/assessment.md)

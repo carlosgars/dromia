@@ -52,7 +52,7 @@ def item(t, contact, side="left"):
         if contact is None
         else "observed_non_contact",
         bbox_height=100,
-        clearance_px=0,
+        clearance_px=10 if contact is False else 0,
         ground_y=100,
     )
 
@@ -195,3 +195,51 @@ def test_cropped_curve_matches_full_frame_component_and_sampling(kind):
         if len(expected) > 80:
             expected = expected[np.linspace(0, len(expected) - 1, 80).astype(int)]
     np.testing.assert_array_equal(ga.lower_curve(mask), expected)
+
+
+@pytest.mark.parametrize("policy", ["refined", "direct"])
+@pytest.mark.parametrize("rows_absent", [True, False])
+def test_takeoff_trim_keeps_the_stance_after_an_occlusion(policy, rows_absent):
+    track = [item(t, 5 <= t < 50) for t in range(50)]
+    track += [] if rows_absent else [item(t, None) for t in range(50, 186)]
+    track += [item(t, t <= 220) for t in range(186, 240)]
+    for x in track:
+        x.max_y = 95 if 46 <= x.frame_idx < 50 else 100 if x.contact else 60
+        x.clearance_px = 100 - x.max_y
+    cfg = config.GaitAnalysisConfig(landing_policy=policy)
+    ga.refine_contacts_from_shoe_kinematics(track, cfg, fps=240)
+    contacts = {x.frame_idx for x in track if x.contact}
+    assert contacts == set(range(5, 47)) | set(range(186, 221))
+
+
+def events_with_clearance(track):
+    frames = np.array([x.frame_idx for x in track])
+    return ga.build_contact_events(
+        1,
+        frames,
+        {(x.frame_idx, 1, x.side): x for x in track if x.contact is not None},
+        timing=ga.synthetic_timebase(frames, 240),
+        direction="right",
+        cfg=config.GaitAnalysisConfig(),
+    )
+
+
+@pytest.mark.parametrize(
+    ("clearance", "endpoints"), [(1, (None, None)), (10, (32, 60))], ids=["jitter", "separated"]
+)
+def test_endpoint_beside_an_occlusion_requires_visible_separation(clearance, endpoints):
+    # Hidden for 0-29 and 63-89, with two non-contact frames beside each occlusion.
+    track = [item(t, 32 <= t <= 60 if 30 <= t <= 62 else None) for t in range(90)]
+    for t in (30, 31, 61, 62):
+        track[t].clearance_px = clearance
+    (event,) = events_with_clearance(track)
+    assert (event.landing_frame, event.takeoff_frame) == endpoints
+    assert (event.contact_time_s is None) == (endpoints == (None, None))
+
+
+def test_fully_observed_low_clearance_flight_keeps_its_endpoints():
+    track = [item(t, 40 <= t <= 60 or 90 <= t <= 110) for t in range(150)]
+    for x in track:
+        x.clearance_px = 0 if x.contact else 1
+    events = events_with_clearance(track)
+    assert [(e.landing_frame, e.takeoff_frame) for e in events] == [(40, 60), (90, 110)]
